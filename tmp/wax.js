@@ -134,7 +134,7 @@
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   // Only allow links to known public sites
-  const LINK_HOSTS = ["wax.atomichub.io", "alcor.exchange", "explorer.alcor.exchange", "api.alcor.exchange", "waxdao.io", "nfthive.io", "www.fadedmonsuta.com", "www.hoardio.com", "wax.api.atomicassets.io", "waxblock.io"];
+  const LINK_HOSTS = ["wax.atomichub.io", "alcor.exchange", "explorer.alcor.exchange", "api.alcor.exchange", "waxdao.io", "nfthive.io", "www.fadedmonsuta.com", "www.hoardio.com", "wax.api.atomicassets.io", "waxblock.io", "neftyblocks.com", "waxdao.waxportal.com"];
   function safeUrl(u) {
     try { const x = new URL(u); return x.protocol === "https:" && LINK_HOSTS.includes(x.hostname) ? x.href : ""; } catch (e) { return ""; }
   }

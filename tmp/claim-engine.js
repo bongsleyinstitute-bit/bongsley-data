@@ -178,7 +178,9 @@
       const price = p => { p = p || {}; const n = Number(p.token_precision); const a = s(p.amount); if (!(n >= 0) || !/^\d+$/.test(a)) return ""; const pad = a.padStart(n + 1, "0"); return W.fmt(pad.slice(0, pad.length - n) + (n ? "." + pad.slice(pad.length - n) : "")) + " " + s(p.token_symbol); };
       for (const o of await api("/atomicmarket/v1/buyoffers?buyer=" + user + "&state=0,4")) {
         if (s(o.buyer) !== user || s(o.market_contract) !== "atomicmarket") continue;
-        const invalid = s(o.state) === "4";
+        const seller = s(o.seller) || s(o.recipient);
+        const moved = (o.assets || []).some(a => a && (a.burned_at_block != null || (W.isName(s(a.owner)) && W.isName(seller) && s(a.owner) !== seller)));
+        const invalid = s(o.state) === "4" || moved;
         add({ group: "market", key: "bo-" + o.buyoffer_id, title: (invalid ? "Invalid buy offer #" : "Open buy offer #") + o.buyoffer_id, amount: price(o.price), where: "AtomicMarket",
           detail: (invalid ? "The seller no longer has the NFT, so this offer can never be accepted." : "Still open. Cancel only if you no longer want it.") + " Cancelling moves the money to your AtomicMarket balance; withdraw it afterward.", button: "Cancel offer", optional: !invalid,
           txs: [[{ account: "atomicmarket", name: "cancelbuyo", data: { buyoffer_id: s(o.buyoffer_id) } }]] });
