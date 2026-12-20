@@ -1,0 +1,11 @@
+@wharfkit/abicache 4.0.2
+@wharfkit/antelope 4.0.2
+@wharfkit/common 4.0.2
+@wharfkit/contract 4.0.2
+@wharfkit/protocol-esr 4.0.2
+@wharfkit/sealed-messages 4.0.2
+@wharfkit/session 4.0.2
+@wharfkit/signing-request 4.0.2
+@wharfkit/wallet-plugin-anchor 4.0.2
+@wharfkit/wallet-plugin-cloudwallet 4.0.2
+@wharfkit/web-renderer 4.0.2

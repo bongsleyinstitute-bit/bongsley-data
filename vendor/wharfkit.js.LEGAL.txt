@@ -1,0 +1,119 @@
+Bundled license information:
+
+@noble/curves/utils.js:
+@noble/curves/abstract/modular.js:
+@noble/curves/abstract/curve.js:
+@noble/curves/abstract/der.js:
+@noble/curves/abstract/weierstrass.js:
+@noble/curves/secp256k1.js:
+@noble/curves/nist.js:
+  /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+
+@wharfkit/antelope/lib/antelope.m.js:
+  /*! @wharfkit/antelope v4.0.2 | BSD-3-Clause | Copyright (c) 2020 FFF00 Agents AB & Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/common/lib/common.m.js:
+  /*! @wharfkit/common v4.0.2 | BSD-3-Clause | Copyright (c) 2023 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/signing-request/lib/signing-request.m.js:
+  /*! @wharfkit/signing-request v4.0.2 | BSD-3-Clause | Copyright (c) 2018 FFF00 Agents AB & Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/abicache/lib/abicache.m.js:
+  /*! @wharfkit/abicache v4.0.2 | BSD-3-Clause | Copyright (c) 2023 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/contract/lib/contract.m.js:
+  /*! @wharfkit/contract v4.0.2 | BSD-3-Clause | Copyright (c) 2022 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/session/lib/session.m.js:
+  /*! @wharfkit/session v4.0.2 | BSD-3-Clause | Copyright (c) 2022 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/wallet-plugin-cloudwallet/lib/wallet-plugin-cloudwallet.m.js:
+  /*! @wharfkit/wallet-plugin-cloudwallet v4.0.2 | BSD-3-Clause | Copyright (c) 2023 Greymass Inc. | https://github.com/wharfkit/js */
+
+@greymass/buoy/lib/buoy-client.m.js:
+  /**
+   * @greymass/buoy v1.0.4
+   * https://github.com/greymass/buoy-client
+   *
+   * @license
+   * Copyright (c) 2021 FFF00 Agents AB & Greymass Inc. All Rights Reserved.
+   * 
+   * Redistribution and use in source and binary forms, with or without modification,
+   * are permitted provided that the following conditions are met:
+   * 
+   *  1. Redistribution of source code must retain the above copyright notice, this
+   *     list of conditions and the following disclaimer.
+   * 
+   *  2. Redistribution in binary form must reproduce the above copyright notice,
+   *     this list of conditions and the following disclaimer in the documentation
+   *     and/or other materials provided with the distribution.
+   * 
+   *  3. Neither the name of the copyright holder nor the names of its contributors
+   *     may be used to endorse or promote products derived from this software without
+   *     specific prior written permission.
+   * 
+   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+   * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+   * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+   * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+   * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+   * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+   * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+   * OF THE POSSIBILITY OF SUCH DAMAGE.
+   * 
+   * YOU ACKNOWLEDGE THAT THIS SOFTWARE IS NOT DESIGNED, LICENSED OR INTENDED FOR USE
+   * IN THE DESIGN, CONSTRUCTION, OPERATION OR MAINTENANCE OF ANY MILITARY FACILITY.
+   */
+
+@greymass/miniaes/lib/miniaes.m.js:
+  /**
+   * @greymass/miniaes v1.0.0
+   * https://github.com/greymass/miniaes-js
+   *
+   * @license
+   * Copyright (c) 2021 FFF00 Agents AB & Greymass Inc. All Rights Reserved.
+   * 
+   * Redistribution and use in source and binary forms, with or without modification,
+   * are permitted provided that the following conditions are met:
+   * 
+   *  1. Redistribution of source code must retain the above copyright notice, this
+   *     list of conditions and the following disclaimer.
+   * 
+   *  2. Redistribution in binary form must reproduce the above copyright notice,
+   *     this list of conditions and the following disclaimer in the documentation
+   *     and/or other materials provided with the distribution.
+   * 
+   *  3. Neither the name of the copyright holder nor the names of its contributors
+   *     may be used to endorse or promote products derived from this software without
+   *     specific prior written permission.
+   * 
+   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+   * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+   * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+   * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+   * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+   * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+   * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+   * OF THE POSSIBILITY OF SUCH DAMAGE.
+   * 
+   * YOU ACKNOWLEDGE THAT THIS SOFTWARE IS NOT DESIGNED, LICENSED OR INTENDED FOR USE
+   * IN THE DESIGN, CONSTRUCTION, OPERATION OR MAINTENANCE OF ANY MILITARY FACILITY.
+   */
+  /**
+   * @file {@link http://asmjs.org Asm.js} implementation of the {@link https://en.wikipedia.org/wiki/Advanced_Encryption_Standard Advanced Encryption Standard}.
+   * @author Artem S Vybornov <vybornov@gmail.com>
+   * @license MIT
+   */
+
+@wharfkit/sealed-messages/lib/sealed-messages.m.js:
+  /*! @wharfkit/sealed-messages v4.0.2 | BSD-3-Clause | Copyright (c) 2025 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/protocol-esr/lib/protocol-esr.m.js:
+  /*! @wharfkit/protocol-esr v4.0.2 | BSD-3-Clause | Copyright (c) 2023 Greymass Inc. | https://github.com/wharfkit/js */
+
+@wharfkit/wallet-plugin-anchor/lib/wallet-plugin-anchor.m.js:
+  /*! @wharfkit/wallet-plugin-anchor v4.0.2 | BSD-3-Clause | Copyright (c) 2023 Greymass Inc. | https://github.com/wharfkit/js */
