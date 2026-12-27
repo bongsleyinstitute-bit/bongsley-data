@@ -2,7 +2,8 @@
  "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
  "files": {
   "assets/css/site.css": [
-   "d8ebb4df120584c0a3f8be7a4596b88697f649dc9ab68152bed8e4a1d83bc934"
+   "d8ebb4df120584c0a3f8be7a4596b88697f649dc9ab68152bed8e4a1d83bc934",
+   "dae42e488eb2ed53a28fd6029d94e39f6cfd686060827047ebdc4e0f946aa48a"
   ],
   "assets/js/art.js": [
    "3dea77ff11616411411ef97b46ee70585d8494c1c6022dd3acdb024d1dd0c875"
@@ -11,10 +12,12 @@
    "b5d060b7937658fd2424deea7d9c6d0ada47023d80b20e7b77737891dc5df066"
   ],
   "assets/js/claim-engine.js": [
-   "125eadb8b960a5003e0ee752f2fa19f4e8553f5f46bb54c48e8116b3a81d2386"
+   "125eadb8b960a5003e0ee752f2fa19f4e8553f5f46bb54c48e8116b3a81d2386",
+   "f1f85f7ca72738740f107f90ddeeb70db7d03155704e00833f16a9b8f4c05944"
   ],
   "assets/js/claim-ui.js": [
-   "aa4546e260a3ffcd4bc22dc20069659629967159eba44c31819648e6ef09f5ba"
+   "aa4546e260a3ffcd4bc22dc20069659629967159eba44c31819648e6ef09f5ba",
+   "2673d5f46de0a2400ddf009f37b24daeb12aa480dc273b2e0594f33e76ba6e54"
   ],
   "assets/js/dead-wallets-engine.js": [
    "e7d4e10a451f0a02f1ee0ba1434b0d2d9525394106786b08e99b93e18f95ed42"
