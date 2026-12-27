@@ -1,0 +1,111 @@
+{
+ "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
+ "files": {
+  "assets/css/site.css": [
+   "d8ebb4df120584c0a3f8be7a4596b88697f649dc9ab68152bed8e4a1d83bc934"
+  ],
+  "assets/js/art.js": [
+   "3dea77ff11616411411ef97b46ee70585d8494c1c6022dd3acdb024d1dd0c875"
+  ],
+  "assets/js/charts.js": [
+   "b5d060b7937658fd2424deea7d9c6d0ada47023d80b20e7b77737891dc5df066"
+  ],
+  "assets/js/claim-engine.js": [
+   "125eadb8b960a5003e0ee752f2fa19f4e8553f5f46bb54c48e8116b3a81d2386"
+  ],
+  "assets/js/claim-ui.js": [
+   "aa4546e260a3ffcd4bc22dc20069659629967159eba44c31819648e6ef09f5ba"
+  ],
+  "assets/js/dead-wallets-engine.js": [
+   "e7d4e10a451f0a02f1ee0ba1434b0d2d9525394106786b08e99b93e18f95ed42"
+  ],
+  "assets/js/dead-wallets-ui.js": [
+   "3bbb1bedb296b68f0cede9baf61bc88c8575a3afbfeff3ca538d286b5857de2c"
+  ],
+  "assets/js/gildeon-engine.js": [
+   "4ecc4319c06e8418bf4921c2a388b5479bc069e83648a8a3cf4086e3d2ba945d"
+  ],
+  "assets/js/gildeon-ui.js": [
+   "01c3e8412ec364e09cc6e89e45f3ee255b1b02185564b4725406333c4d8ebcb0"
+  ],
+  "assets/js/remaining-engine.js": [
+   "b9e7a8cb3b956c29485b7c34e44e02c69b447ee5027e1135e9f69be7685a3826"
+  ],
+  "assets/js/remaining-ui.js": [
+   "18816356b006300ff400424b86d85e66ab88847a774570594456e0a33a7fe06e"
+  ],
+  "assets/js/safety.js": [
+   "88cee4c4730aab656c49ae747ab0294247f6e633d29563a6174d4a67eb6a7668"
+  ],
+  "assets/js/scanner-engine.js": [
+   "664517e7f681ce46807503755191ac794a6446ba133c9244d28dda39e8eaa1a4"
+  ],
+  "assets/js/scanner-ui.js": [
+   "5c1d882c6541e111200dd172ecb45d4d4926b5a106ebb106260a5c02bda3af1d"
+  ],
+  "assets/js/site.js": [
+   "71da2b5cc3ae462304cb30317b7697d27a55bd98f71b27ec3033f625d031c08b"
+  ],
+  "assets/js/wax.js": [
+   "879a4976838ffef16c3fb1c3cf684102fe5f0fbd0c2cbb9c0dba8b5c10472cf6"
+  ],
+  "assets/vendor/wharfkit.js": [
+   "9fe4e8bac3d38138e78a3342ce56253d3bf063a76c4de12a12cb089e978f37d2"
+  ]
+ },
+ "pages": {
+  "": [
+   "assets/js/site.js",
+   "site-text.js",
+   "assets/js/art.js"
+  ],
+  "encyclopedia/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js"
+  ],
+  "tools/claim/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/claim-engine.js",
+   "../../assets/js/safety.js",
+   "../../assets/js/claim-ui.js"
+  ],
+  "tools/dead-wallets/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/dead-wallets-config.js",
+   "../../assets/js/dead-wallets-engine.js",
+   "../../assets/js/dead-wallets-ui.js"
+  ],
+  "tools/gildeon/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/charts.js",
+   "../../assets/js/gildeon-engine.js",
+   "../../assets/js/gildeon-ui.js"
+  ],
+  "tools/neon-gilded/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/remaining-engine.js",
+   "../../assets/js/remaining-ui.js"
+  ],
+  "tools/wallet-scanner/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/scanner-engine.js",
+   "../../assets/js/scanner-ui.js"
+  ]
+ }
+}

@@ -1,0 +1,33 @@
+name: Daily site safety checks
+on:
+  schedule:
+    - cron: "41 10 * * *"   # about 5:41 AM Eastern
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tamper-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node scripts/tamper-check.mjs
+  lookalike-watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - id: watch
+        run: node scripts/lookalike-watch.mjs
+        continue-on-error: true
+      - name: Save the list of registered look-alikes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/lookalikes.json
+          git commit -m "Look-alike watch $(date -u +%F)" || echo "No changes"
+          git pull --rebase && git push
+      - if: steps.watch.outcome == 'failure'
+        run: exit 1
