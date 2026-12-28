@@ -15,12 +15,43 @@ for (const f of FILES) {
   vm.runInThisContext(await res.text(), { filename: f });
 }
 
-let last = "";
+// WAX data services sometimes have a bad few minutes (for example HTTP 504, or very slow answers).
+// 1) If every service fails one request, wait and try that request again (up to 3 more rounds).
+// 2) If a whole scan fails or runs over 22 minutes, wait a minute and start the scan once more.
+const W = window.WAX, makeReader = W.createReader;
+W.createReader = (signal, onSwitch, start) => {
+  const r = makeReader(signal, onSwitch, start);
+  return { read: async (...args) => {
+    for (let round = 0; ; round++) {
+      try { return await r.read(...args); }
+      catch (e) {
+        if (round >= 3 || e instanceof W.AccountNotFound || e instanceof W.Unsupported || e instanceof W.Cancelled) throw e;
+        console.log(`  (all services failed one request: ${e.message}. Trying again in ${15 * (round + 1)}s.)`);
+        await W.sleep(15000 * (round + 1), signal);
+      }
+    }
+  } };
+};
+
 const started = Date.now();
-const result = await window.DeadWallets.scan(window.DEAD_WALLETS_CONFIG, null, msg => {
-  const step = msg.split(" · ")[0];
-  if (step !== last) { console.log(`[${Math.round((Date.now() - started) / 1000)}s] ${msg}`); last = step; }
-});
+let result;
+for (let attempt = 1; ; attempt++) {
+  const ctrl = new AbortController(), limit = setTimeout(() => ctrl.abort(), 22 * 60 * 1000);
+  let last = "";
+  const t0 = Date.now();
+  try {
+    result = await window.DeadWallets.scan(window.DEAD_WALLETS_CONFIG, ctrl.signal, msg => {
+      const step = msg.split(" · ")[0];
+      if (step !== last) { console.log(`[${Math.round((Date.now() - t0) / 1000)}s] ${msg}`); last = step; }
+    });
+    break;
+  } catch (e) {
+    const why = ctrl.signal.aborted ? "it ran over 22 minutes" : e.message;
+    if (attempt >= 2) throw new Error(`The scan failed twice (${why}). Keeping yesterday's results.`);
+    console.log(`Scan attempt ${attempt} failed (${why}). Starting again in 60s.`);
+    await new Promise(r => setTimeout(r, 60000));
+  } finally { clearTimeout(limit); }
+}
 result.source = "daily";
 
 // Safety checks: never replace good results with a broken scan.
