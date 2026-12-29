@@ -2,10 +2,10 @@
  "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
  "files": {
   "assets/css/site.css": [
-   "d8ebb4df120584c0a3f8be7a4596b88697f649dc9ab68152bed8e4a1d83bc934",
-   "dae42e488eb2ed53a28fd6029d94e39f6cfd686060827047ebdc4e0f946aa48a",
    "dea13077e6a0e38a5105df6713646a7c612b503b93f4f9df2c2dd728bcc612c2",
-   "104b77240c207c3ed7c32182a499e597226f66d1e608702f205e2ae3b2c98010"
+   "104b77240c207c3ed7c32182a499e597226f66d1e608702f205e2ae3b2c98010",
+   "fb949b3487e0b5c84b647a2c14500683f2c7833eb8caf7fb8db6cd1e72e9aa3e",
+   "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b"
   ],
   "assets/js/art.js": [
    "3dea77ff11616411411ef97b46ee70585d8494c1c6022dd3acdb024d1dd0c875"
@@ -51,7 +51,8 @@
   "assets/js/site.js": [
    "71da2b5cc3ae462304cb30317b7697d27a55bd98f71b27ec3033f625d031c08b",
    "be0ed1bf113a11519dc35433011737e43abc38062d49c8239746b0c587a60b49",
-   "630b0fbee3945ad07dec098e2d07319c1f796364fb9833194971c54439620527"
+   "630b0fbee3945ad07dec098e2d07319c1f796364fb9833194971c54439620527",
+   "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22"
   ],
   "assets/js/wax.js": [
    "879a4976838ffef16c3fb1c3cf684102fe5f0fbd0c2cbb9c0dba8b5c10472cf6",
@@ -59,6 +60,36 @@
   ],
   "assets/vendor/wharfkit.js": [
    "9fe4e8bac3d38138e78a3342ce56253d3bf063a76c4de12a12cb089e978f37d2"
+  ],
+  "assets/js/tools-common.js": [
+   "256c366885591790bbcb84a6d9142a50fc2b18d65291e06ebd5e4a0cecb619bf"
+  ],
+  "assets/js/collection.js": [
+   "765f5f749c891af31697dc8ea92fa95fd7f411d111077c81a62e75ab2ebd43e3"
+  ],
+  "assets/js/trade.js": [
+   "536e20a987cc2c20ee2c2580bdf089b8036ebdf5f1aa6a77bd9a4a6f8e3008a0"
+  ],
+  "assets/js/prices.js": [
+   "6cb5501c24fd914b52acd479543a27eaf5ef2362154993d189e0bece1c27947b"
+  ],
+  "assets/js/permissions.js": [
+   "f13a95f6faf79e44763d9f548068be0291ae0c5ad1981e812203829ce57ad1fd"
+  ],
+  "assets/js/resources.js": [
+   "e4a013ba000f4a0eedcad92e83cdaed7052ac0363f1c2ac7d2557c45ae8fc7fd"
+  ],
+  "assets/js/history.js": [
+   "79d7aa2f79a45dd0aae003136d860b9cf8656fe24591cd5f769ff7adf36f3f43"
+  ],
+  "assets/js/connections.js": [
+   "01c6ab1c25f59ec28013ea8297e030d427a01b064a3bc667adfac0ef589314ed"
+  ],
+  "assets/js/flats.js": [
+   "0a0448e5bcc1de8f1589f2b6c85f80c9f33737693adbfda0dae1cb1e9308c654"
+  ],
+  "assets/js/flats-rates.js": [
+   "a11b84031257101d68e1c37bbab3a6e80f12381ae3213c04687f0c5b8131d2bb"
   ]
  },
  "pages": {
@@ -81,6 +112,22 @@
    "../../assets/js/safety.js",
    "../../assets/js/claim-ui.js"
   ],
+  "tools/collection/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/collection.js"
+  ],
+  "tools/connections/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/connections.js"
+  ],
   "tools/dead-wallets/": [
    "../../assets/js/site.js",
    "../../site-text.js",
@@ -89,6 +136,15 @@
    "../../assets/js/dead-wallets-config.js",
    "../../assets/js/dead-wallets-engine.js",
    "../../assets/js/dead-wallets-ui.js"
+  ],
+  "tools/flats/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/flats-rates.js",
+   "../../assets/js/flats.js"
   ],
   "tools/gildeon/": [
    "../../assets/js/site.js",
@@ -99,6 +155,14 @@
    "../../assets/js/gildeon-engine.js",
    "../../assets/js/gildeon-ui.js"
   ],
+  "tools/history/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/history.js"
+  ],
   "tools/neon-gilded/": [
    "../../assets/js/site.js",
    "../../site-text.js",
@@ -106,6 +170,38 @@
    "../../assets/js/wax.js",
    "../../assets/js/remaining-engine.js",
    "../../assets/js/remaining-ui.js"
+  ],
+  "tools/permissions/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/permissions.js"
+  ],
+  "tools/prices/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/prices.js"
+  ],
+  "tools/resources/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/resources.js"
+  ],
+  "tools/trade/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/trade.js"
   ],
   "tools/wallet-scanner/": [
    "../../assets/js/site.js",
