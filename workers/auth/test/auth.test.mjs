@@ -2,7 +2,7 @@
    node --experimental-sqlite --test test/                                          */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PrivateKey, Checksum256, TimePointSec } from "@wharfkit/antelope";
+import { PrivateKey, Checksum256, TimePointSec, Authority } from "@wharfkit/antelope";
 import { IdentityProof } from "@wharfkit/signing-request";
 import worker from "../src/index.mjs";
 import { verifyProof, recoverKey, stats, WAX_CHAIN_ID } from "../src/verify.mjs";
@@ -181,4 +181,17 @@ test("the fast signature check gives the same key as the general library", () =>
     assert.equal(stats.noble, before + 1, "fast check should have been used");
     assert.equal(String(recoverKey(proof)), String(k.toPublic()));
   }
+});
+
+test("where the time goes in a proof check", () => {
+  const p = makeProof(), N = 30;
+  const time = (label, fn) => { fn(); const t0 = process.cpuUsage(); for (let i = 0; i < N; i++) fn(); const u = process.cpuUsage(t0); console.log(`# ${label}: ${((u.user + u.system) / 1000 / N).toFixed(2)} ms`); };
+  const proof = IdentityProof.from(p);
+  time("read proof text", () => IdentityProof.from(p));
+  time("build signing digest", () => proof.transaction.signingDigest(proof.chainId));
+  time("recover key (fast)", () => recoverKey(proof));
+  time("recover key (general)", () => proof.recover());
+  const acct = ACCOUNTS.marklarxnfts.permissions[1].required_auth;
+  const k = recoverKey(proof);
+  time("permission check", () => Authority.from(acct).hasPermission(k));
 });
