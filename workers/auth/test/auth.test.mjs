@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { PrivateKey, Checksum256, TimePointSec, Authority } from "@wharfkit/antelope";
 import { IdentityProof } from "@wharfkit/signing-request";
 import worker from "../src/index.mjs";
-import { verifyProof, recoverKey, stats, WAX_CHAIN_ID } from "../src/verify.mjs";
+import { verifyProof, recoverKey, WAX_CHAIN_ID } from "../src/verify.mjs";
 import { fakeD1, fakeKV, fakeNet, req, SITE } from "./helpers.mjs";
 
 const key = PrivateKey.generate("K1"), other = PrivateKey.generate("K1");
@@ -162,36 +162,12 @@ test("the sign-in return address can only be this site", async () => {
   assert.equal(back.headers.get("location"), "https://bongsleyinstitute.com/account/#signedin");
 });
 
-test("checking a proof is fast enough for Cloudflare's free plan (10 ms of computing)", async () => {
-  const f = fakeNet(ACCOUNTS), p = makeProof();
-  await verifyProof(p, "zzzzzzzzzzzz", { fetch: f });          // warm up
-  const runs = 20, t0 = process.cpuUsage();
-  for (let i = 0; i < runs; i++) await verifyProof(p, "zzzzzzzzzzzz", { fetch: f });
-  const u = process.cpuUsage(t0), ms = (u.user + u.system) / 1000 / runs;
-  console.log(`# computing time per proof check: ${ms.toFixed(2)} ms`);
-  assert.ok(ms < 8, "proof check took " + ms.toFixed(2) + " ms");
-});
-
-test("the fast signature check gives the same key as the general library", () => {
-  for (let i = 0; i < 25; i++) {
-    const k = PrivateKey.generate("K1");
-    const proof = IdentityProof.from(makeProof({ signer: k, expiresIn: 60000 + i * 1000 }));
-    const before = stats.noble;
-    assert.equal(String(recoverKey(proof)), String(proof.recover()));
-    assert.equal(stats.noble, before + 1, "fast check should have been used");
-    assert.equal(String(recoverKey(proof)), String(k.toPublic()));
-  }
-});
-
-test("where the time goes in a proof check", () => {
-  const p = makeProof(), N = 30;
-  const time = (label, fn) => { fn(); const t0 = process.cpuUsage(); for (let i = 0; i < N; i++) fn(); const u = process.cpuUsage(t0); console.log(`# ${label}: ${((u.user + u.system) / 1000 / N).toFixed(2)} ms`); };
-  const proof = IdentityProof.from(p);
-  time("read proof text", () => IdentityProof.from(p));
-  time("build signing digest", () => proof.transaction.signingDigest(proof.chainId));
-  time("recover key (fast)", () => recoverKey(proof));
-  time("recover key (general)", () => proof.recover());
-  const acct = ACCOUNTS.marklarxnfts.permissions[1].required_auth;
-  const k = recoverKey(proof);
-  time("permission check", () => Authority.from(acct).hasPermission(k));
+test("checking a proof needs well under Cloudflare's free-plan 10 ms of computing", () => {
+  const p = makeProof(), acct = ACCOUNTS.marklarxnfts.permissions[1].required_auth, N = 30;
+  const once = () => { const proof = IdentityProof.from(p); const k = recoverKey(proof); return Authority.from(acct).hasPermission(k); };
+  assert.equal(once(), true);
+  const t0 = process.cpuUsage(); for (let i = 0; i < N; i++) once(); const u = process.cpuUsage(t0);
+  const ms = (u.user + u.system) / 1000 / N;
+  console.log(`# computing time per proof check (without network): ${ms.toFixed(2)} ms`);
+  assert.ok(ms < 6, "proof check took " + ms.toFixed(2) + " ms");
 });
