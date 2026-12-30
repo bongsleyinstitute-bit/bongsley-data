@@ -138,7 +138,7 @@ test("a wallet proven by a second person moves to them", async () => {
   const t = setup(); const a = await signIn(t, "111111111111111111");
   assert.equal((await link(t, a)).status, 200);
   const b = await signIn(t, "222222222222222222");
-  assert.equal((await link(t, b)).status, 200);
+  assert.equal((await link(t, b, { expiresIn: 90000 })).status, 200);   // a fresh proof (same-second proofs are identical)
   const owner = await t.env.DB.prepare("SELECT discord_id FROM wallets WHERE account = 'marklarxnfts'").first();
   assert.equal(owner.discord_id, "222222222222222222");
 });
