@@ -35,7 +35,7 @@ jobs:
       - name: Install
         run: npm install --no-audit --no-fund
       - name: Test
-        run: node --experimental-sqlite --test test/
+        run: node --experimental-sqlite --test test/*.test.mjs
       - name: Bundle check (no upload)
         run: npx wrangler deploy --dry-run --outdir dist && ls -la dist
       - name: Deploy to Cloudflare
