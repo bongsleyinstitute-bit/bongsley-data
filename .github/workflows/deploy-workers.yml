@@ -1,0 +1,52 @@
+name: Deploy workers
+
+# Tests and deploys the Bongsley Cloudflare Worker(s) in the workers/ folder.
+# Runs when their code changes, or by hand: Actions tab > Deploy workers > Run workflow.
+# Deploying needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   a Cloudflare API token that can edit Workers (and D1)
+#   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account ID
+# Until those exist, this only runs the tests.
+on:
+  push:
+    branches: [main]
+    paths: ["workers/**", ".github/workflows/deploy-workers.yml"]
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-workers
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  auth:
+    name: Account service (auth.bongsleyinstitute.com)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: workers/auth
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Test
+        run: node --experimental-sqlite --test test/
+      - name: Bundle check (no upload)
+        run: npx wrangler deploy --dry-run --outdir dist && ls -la dist
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "No Cloudflare token yet: tests passed, nothing deployed."; exit 0
+          fi
+          if grep -q "_ID_HERE" wrangler.toml; then
+            echo "Storage IDs not filled in yet in wrangler.toml: nothing deployed."; exit 0
+          fi
+          npx wrangler deploy

@@ -1,0 +1,16 @@
+{
+  "name": "bongsley-auth",
+  "private": true,
+  "type": "module",
+  "description": "Bongsley Institute account service (Discord sign-in, wallet linking, trading list)",
+  "dependencies": {
+    "@wharfkit/antelope": "4.0.2",
+    "@wharfkit/signing-request": "4.0.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "scripts": {
+    "test": "node --experimental-sqlite --test test/"
+  }
+}

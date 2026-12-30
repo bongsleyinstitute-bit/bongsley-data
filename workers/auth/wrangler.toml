@@ -1,0 +1,20 @@
+# Bongsley Institute account service. Deployed by .github/workflows/deploy-workers.yml.
+# The two IDs below are not secrets (they only name storage inside the Bongsley Cloudflare account).
+name = "bongsley-auth"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+routes = [ { pattern = "auth.bongsleyinstitute.com/*", zone_name = "bongsleyinstitute.com" } ]
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "KV_ID_HERE"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bongsley"
+database_id = "D1_ID_HERE"
+
+[observability]
+enabled = true
