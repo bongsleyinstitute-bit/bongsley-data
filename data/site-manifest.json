@@ -2,6 +2,7 @@
  "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
  "files": {
   "assets/css/site.css": [
+   "dea13077e6a0e38a5105df6713646a7c612b503b93f4f9df2c2dd728bcc612c2",
    "104b77240c207c3ed7c32182a499e597226f66d1e608702f205e2ae3b2c98010",
    "fb949b3487e0b5c84b647a2c14500683f2c7833eb8caf7fb8db6cd1e72e9aa3e",
    "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b",
@@ -51,6 +52,7 @@
    "5c1d882c6541e111200dd172ecb45d4d4926b5a106ebb106260a5c02bda3af1d"
   ],
   "assets/js/site.js": [
+   "71da2b5cc3ae462304cb30317b7697d27a55bd98f71b27ec3033f625d031c08b",
    "be0ed1bf113a11519dc35433011737e43abc38062d49c8239746b0c587a60b49",
    "630b0fbee3945ad07dec098e2d07319c1f796364fb9833194971c54439620527",
    "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22",
