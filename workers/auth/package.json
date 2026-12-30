@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Bongsley Institute account service (Discord sign-in, wallet linking, trading list)",
   "dependencies": {
+    "@noble/secp256k1": "2.1.0",
     "@wharfkit/antelope": "4.0.2",
     "@wharfkit/signing-request": "4.0.2"
   },

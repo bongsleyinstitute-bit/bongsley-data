@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { PrivateKey, Checksum256, TimePointSec } from "@wharfkit/antelope";
 import { IdentityProof } from "@wharfkit/signing-request";
 import worker from "../src/index.mjs";
-import { verifyProof, WAX_CHAIN_ID } from "../src/verify.mjs";
+import { verifyProof, recoverKey, stats, WAX_CHAIN_ID } from "../src/verify.mjs";
 import { fakeD1, fakeKV, fakeNet, req, SITE } from "./helpers.mjs";
 
 const key = PrivateKey.generate("K1"), other = PrivateKey.generate("K1");
@@ -170,4 +170,15 @@ test("checking a proof is fast enough for Cloudflare's free plan (10 ms of compu
   const u = process.cpuUsage(t0), ms = (u.user + u.system) / 1000 / runs;
   console.log(`# computing time per proof check: ${ms.toFixed(2)} ms`);
   assert.ok(ms < 8, "proof check took " + ms.toFixed(2) + " ms");
+});
+
+test("the fast signature check gives the same key as the general library", () => {
+  for (let i = 0; i < 25; i++) {
+    const k = PrivateKey.generate("K1");
+    const proof = IdentityProof.from(makeProof({ signer: k, expiresIn: 60000 + i * 1000 }));
+    const before = stats.noble;
+    assert.equal(String(recoverKey(proof)), String(proof.recover()));
+    assert.equal(stats.noble, before + 1, "fast check should have been used");
+    assert.equal(String(recoverKey(proof)), String(k.toPublic()));
+  }
 });
