@@ -161,3 +161,13 @@ test("the sign-in return address can only be this site", async () => {
   const back = await t.call(req(`/callback?state=${state}&code=abc`));
   assert.equal(back.headers.get("location"), "https://bongsleyinstitute.com/account/#signedin");
 });
+
+test("checking a proof is fast enough for Cloudflare's free plan (10 ms of computing)", async () => {
+  const f = fakeNet(ACCOUNTS), p = makeProof();
+  await verifyProof(p, "zzzzzzzzzzzz", { fetch: f });          // warm up
+  const runs = 20, t0 = process.cpuUsage();
+  for (let i = 0; i < runs; i++) await verifyProof(p, "zzzzzzzzzzzz", { fetch: f });
+  const u = process.cpuUsage(t0), ms = (u.user + u.system) / 1000 / runs;
+  console.log(`# computing time per proof check: ${ms.toFixed(2)} ms`);
+  assert.ok(ms < 8, "proof check took " + ms.toFixed(2) + " ms");
+});
