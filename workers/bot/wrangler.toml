@@ -1,0 +1,26 @@
+# Bongsley Discord bot. Deployed by .github/workflows/deploy-workers.yml.
+# Nothing here is secret: the app ID and public key are shown to anyone who uses the bot.
+# The bot's token is a Cloudflare secret (DISCORD_BOT_TOKEN), added in the Cloudflare dashboard, never here.
+name = "bongsley-bot"
+main = "src/index.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [ { pattern = "bot.bongsleyinstitute.com/*", zone_name = "bongsleyinstitute.com" } ]
+
+[vars]
+DISCORD_APP_ID = "1587676969393332276"
+DISCORD_PUBLIC_KEY = "3d379f9e74631254aa24c6f14996abbc577ef6e77b92f2ecaf5db49edd47ef8c"
+# The Bongsley Institute's Discord server (for pings in #bongsley-bot-notifications)
+HOME_GUILD_ID = ""
+
+[triggers]
+crons = ["* * * * *"]
+
+# the same database as the account service
+[[d1_databases]]
+binding = "DB"
+database_name = "bongsley"
+database_id = "be922de8-5fd7-40fa-977b-8bc07cc59f81"
+
+[observability]
+enabled = true

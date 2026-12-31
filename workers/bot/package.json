@@ -1,0 +1,8 @@
+{
+  "name": "bongsley-bot",
+  "private": true,
+  "type": "module",
+  "description": "The Bongsley Institute's Discord bot (slash commands and listing alerts) on Cloudflare Workers",
+  "scripts": { "test": "node --experimental-sqlite --test test/*.test.mjs" },
+  "devDependencies": { "wrangler": "^4" }
+}

@@ -4,12 +4,15 @@
    - The public trading list (only people who chose to be on it)
 
    Stores (Cloudflare KV "SESSIONS"): sign-in sessions, short-lived sign-in states, safety-lesson records.
-   Stores (Cloudflare D1 "DB"): Discord ID and name, linked wallets, whether the person is on the trading list.
+   Stores (Cloudflare D1 "DB"): Discord ID and name, linked wallets, whether the person is on the trading list,
+   listing alert settings (see alerts.mjs; the Discord bot in workers/bot sends the alerts).
    Never stores Discord access tokens, emails, passwords, private keys or anything else about a wallet.
 
    Built and deployed by .github/workflows/deploy-workers.yml (tests run first). Secrets live in Cloudflare:
    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET. */
 import { verifyProof, ProofError } from "./verify.mjs";
+import { db } from "../../shared/schema.mjs";
+import { getAlerts, addAlerts, changeAlerts, removeAlerts, pauseAlerts, saveAlertSettings, testAlert, deleteAlertData } from "./alerts.mjs";
 
 const SITES = ["https://bongsleyinstitute.com", "https://www.bongsleyinstitute.com"];
 const REDIRECT = "https://auth.bongsleyinstitute.com/callback";
@@ -36,6 +39,13 @@ export default {
       if (p === "/listing" && m === "POST") return setListing(req, env);
       if (p === "/account/delete" && m === "POST") return deleteAccount(req, env);
       if (p === "/traders" && m === "GET") return traders(req, env);
+      if (p === "/alerts" && m === "GET") return getAlerts(req, env, H);
+      if (p === "/alerts/add" && m === "POST") return addAlerts(req, env, H);
+      if (p === "/alerts/change" && m === "POST") return changeAlerts(req, env, H);
+      if (p === "/alerts/remove" && m === "POST") return removeAlerts(req, env, H);
+      if (p === "/alerts/pause" && m === "POST") return pauseAlerts(req, env, H);
+      if (p === "/alerts/settings" && m === "POST") return saveAlertSettings(req, env, H);
+      if (p === "/alerts/test" && m === "POST") return testAlert(req, env, H);
       return text("Not found", 404);
     } catch (e) {
       console.log("error", p, e && e.stack || e);
@@ -44,34 +54,7 @@ export default {
   }
 };
 
-/* ---------- database (made automatically the first time) ---------- */
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS users (discord_id TEXT PRIMARY KEY, username TEXT NOT NULL DEFAULT '', listed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
-  // source: 'verified' = proven with a wallet signature on the site. Later: 'typed' (entered in Discord), 'posted' (found by the bot)
-  `CREATE TABLE IF NOT EXISTS wallets (account TEXT PRIMARY KEY, discord_id TEXT NOT NULL, source TEXT NOT NULL, verified_at INTEGER, created_at INTEGER NOT NULL)`,
-  `CREATE INDEX IF NOT EXISTS wallets_by_user ON wallets (discord_id)`,
-  `CREATE TABLE IF NOT EXISTS challenges (nonce TEXT PRIMARY KEY, discord_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS used_proofs (signature TEXT PRIMARY KEY, used_at INTEGER NOT NULL)`,
-  // people who asked not to be listed by the bot (used from Stage 5 on)
-  `CREATE TABLE IF NOT EXISTS do_not_list (discord_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`,
-  // wallets a person removed from their account: never add them back to that person automatically
-  `CREATE TABLE IF NOT EXISTS wallet_blocks (account TEXT NOT NULL, discord_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (account, discord_id))`
-];
-// columns added after the first version (adding one that already exists just fails quietly)
-const MIGRATIONS = [
-  `ALTER TABLE wallets ADD COLUMN public INTEGER NOT NULL DEFAULT 1`   // 1 = shown on the trading list (if the person is listed)
-];
-const schemaReady = new WeakMap();
-function db(env) {
-  let p = schemaReady.get(env.DB);
-  if (!p) {
-    p = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)))
-      .then(async () => { for (const m of MIGRATIONS) { try { await env.DB.prepare(m).run(); } catch (e) { /* already there */ } } })
-      .catch(e => { schemaReady.delete(env.DB); throw e; });
-    schemaReady.set(env.DB, p);
-  }
-  return p.then(() => env.DB);
-}
+/* ---------- database: tables are listed in ../shared/schema.mjs (shared with the Discord bot) ---------- */
 
 /* ---------- helpers ---------- */
 const randomId = (bytes = 32) => [...crypto.getRandomValues(new Uint8Array(bytes))].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -116,6 +99,14 @@ async function guard(req, env) {
   if (!s) return { res: json(req, { ok: false, error: "Please sign in with Discord first." }, 401) };
   return { s };
 }
+// for reading something private with GET: from the site, signed in
+async function signedIn(req, env) {
+  if (!allowedOrigin(req)) return { res: text("Forbidden", 403) };
+  const s = await session(req, env);
+  if (!s) return { res: json(req, { ok: false, error: "Please sign in with Discord first." }, 401) };
+  return { s };
+}
+const H = { guard, signedIn, json, body };   // passed to the alert settings code (alerts.mjs)
 const validAccount = a => typeof a === "string" && /^[a-z1-5.]{1,12}$/.test(a) && !a.endsWith(".");
 
 async function userState(env, id) {
@@ -284,7 +275,7 @@ async function setListing(req, env) {
   return json(req, { ok: true, ...(await userState(env, g.s.id)) });
 }
 
-// "Remove everything about me": wallets, list entry, safety record, and this sign-in
+// "Remove everything about me": wallets, list entry, alerts, safety record, and this sign-in
 async function deleteAccount(req, env) {
   const g = await guard(req, env); if (g.res) return g.res;
   const D = await db(env);
@@ -292,7 +283,8 @@ async function deleteAccount(req, env) {
     D.prepare("DELETE FROM wallets WHERE discord_id = ?").bind(g.s.id),
     D.prepare("DELETE FROM users WHERE discord_id = ?").bind(g.s.id),
     D.prepare("DELETE FROM challenges WHERE discord_id = ?").bind(g.s.id),
-    D.prepare("DELETE FROM wallet_blocks WHERE discord_id = ?").bind(g.s.id)
+    D.prepare("DELETE FROM wallet_blocks WHERE discord_id = ?").bind(g.s.id),
+    ...deleteAlertData(D, g.s.id)
   ]);
   await env.SESSIONS.delete("user:" + g.s.id);
   await env.SESSIONS.delete("session:" + g.s.sid);
