@@ -2,12 +2,12 @@
  "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
  "files": {
   "assets/css/site.css": [
+   "7d6ee1f46ecafd7e106ea04d23b37f4ed2715a6f89af60d28370fcfd4e767056",
    "a0877a38deaf316e6bb37f1b188544869fe82bf6fe12761186a44a03a01c7755",
    "dea13077e6a0e38a5105df6713646a7c612b503b93f4f9df2c2dd728bcc612c2",
    "104b77240c207c3ed7c32182a499e597226f66d1e608702f205e2ae3b2c98010",
    "fb949b3487e0b5c84b647a2c14500683f2c7833eb8caf7fb8db6cd1e72e9aa3e",
-   "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b",
-   "0ec874d0d85b24df266059822da34e6199ec1964eb30df428227ac5fead316ce"
+   "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b"
   ],
   "assets/js/art.js": [
    "3dea77ff11616411411ef97b46ee70585d8494c1c6022dd3acdb024d1dd0c875"
@@ -53,12 +53,12 @@
    "5c1d882c6541e111200dd172ecb45d4d4926b5a106ebb106260a5c02bda3af1d"
   ],
   "assets/js/site.js": [
+   "8622dfaa15737b3db3b3b7afdf6b72baa03c5d3178b3f19042b83a3c4e4e071f",
    "cc72d34b3f5c1002726df781c210388f1cbcd01638e5e96ced1d84d3939f7aff",
    "71da2b5cc3ae462304cb30317b7697d27a55bd98f71b27ec3033f625d031c08b",
    "be0ed1bf113a11519dc35433011737e43abc38062d49c8239746b0c587a60b49",
    "630b0fbee3945ad07dec098e2d07319c1f796364fb9833194971c54439620527",
-   "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22",
-   "5343b77cd34005986643f26b60744e324e999415a36d2ce55a5053873e6a92bd"
+   "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22"
   ],
   "assets/js/wax.js": [
    "879a4976838ffef16c3fb1c3cf684102fe5f0fbd0c2cbb9c0dba8b5c10472cf6",
@@ -68,10 +68,12 @@
    "9fe4e8bac3d38138e78a3342ce56253d3bf063a76c4de12a12cb089e978f37d2"
   ],
   "assets/js/tools-common.js": [
+   "0f757112ede4281af3fd1a0cca20afe765ebe500dcc84614abf75f5b3fcbb5f0",
    "16e3f9dd69fa5554ea4d7c31e1554481dd01d324ed48368b2b88304eed54f577",
    "256c366885591790bbcb84a6d9142a50fc2b18d65291e06ebd5e4a0cecb619bf"
   ],
   "assets/js/collection.js": [
+   "a56efe1c73dfe2c5b30a0df1c3fd6328b6bfe23cb2f2f2ecb4e7fb3d4ccee01c",
    "e9370cfc73f85d1a472c1f42993328fe5fe30315d16e727f8282909deecc306f",
    "765f5f749c891af31697dc8ea92fa95fd7f411d111077c81a62e75ab2ebd43e3"
   ],
@@ -80,6 +82,7 @@
    "536e20a987cc2c20ee2c2580bdf089b8036ebdf5f1aa6a77bd9a4a6f8e3008a0"
   ],
   "assets/js/prices.js": [
+   "efcbe9e366f5a58837a07934c80066c78f922745f4fbe2fe5936b9ead66af2b0",
    "9b6546feaeaac822a139f7c4c67a464e4e33d192b90cc048f39d38000e80f264",
    "6cb5501c24fd914b52acd479543a27eaf5ef2362154993d189e0bece1c27947b"
   ],
@@ -111,10 +114,18 @@
    "a02b5e0dcc833f2c3e9798459f918500c8ec66c746972f67ff9000fea697a053"
   ],
   "assets/js/card-finder.js": [
+   "3504c644d2eaae3a152808a267f20321059f4e99907b8d82fca97d0e9384269e",
    "aef94632d128e3f02f9fa64ba6cd857c103a791c72207c27d339bf8a06ef7031"
   ],
   "assets/js/price-tools.js": [
+   "5600a22765a7f67d2b2daa9737dfc5642076e8caa9bb85d58585da26a97f1c92",
    "bac5bc2d8fb8fdf3f2f96a9d3731a22e6391f591a9418a7bcb4d61017de1b167"
+  ],
+  "assets/js/alerts.js": [
+   "58df77adda212ec0bf3be334a874a2158ea7b3c1475f587201d2bdce6b5cee9b"
+  ],
+  "assets/js/card-picker.js": [
+   "d73156da24991fa69bf475162b535d3bda0885347f5bde4d0a39db2ca2ee386e"
   ]
  },
  "pages": {
@@ -258,7 +269,32 @@
    "../../assets/js/art.js",
    "../../assets/js/wax.js",
    "../../assets/js/tools-common.js",
+   "../../assets/js/card-picker.js",
    "../../assets/js/card-finder.js"
+  ],
+  "tools/faded-alerts/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/price-tools.js",
+   "../../assets/js/card-picker.js",
+   "../../assets/js/alerts.js"
+  ],
+  "tools/wax-alerts/": [
+   "../../assets/js/site.js",
+   "../../site-text.js",
+   "../../assets/js/art.js",
+   "../../assets/js/wax.js",
+   "../../assets/js/tools-common.js",
+   "../../assets/js/price-tools.js",
+   "../../assets/js/alerts.js"
+  ],
+  "privacy/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js"
   ]
  }
 }
