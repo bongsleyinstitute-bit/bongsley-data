@@ -14,7 +14,7 @@
    4. Low, typical and high are the weighted 25th, 50th (median) and 75th percentiles, so one odd sale
       (a 1-WAX dump, or a wallet selling to itself) can't swing the estimate.
    5. Confidence counts copies sold the same way (at most 4 per buyer per day):
-      Good = 10+ sales in the last 90 days, to at least 3 different buyers. Fair = 4+ sales in the last 6 months.
+      Good = 5+ sales in the last 90 days, to at least 2 different buyers. Fair = 3+ sales in the last 6 months.
       Rough = fewer than that (older sales carry it). No sales = estimated from cards of the same set and rarity. */
 
 export const DAY = 864e5;
@@ -22,7 +22,7 @@ export const HALF_LIFE_DAYS = 90;
 export const RARE_HALF_LIFE_DAYS = 365;
 export const MAX_ADJUST = 3;
 export const PER_BUYER_DAY = 4;      // most copies one buyer counts for on one day
-export const GOOD = { sales: 10, buyers: 3, days: 90 }, FAIR = { sales: 4, days: 182 };
+export const GOOD = { sales: 5, buyers: 2, days: 90 }, FAIR = { sales: 3, days: 182 };   // lowered Dec 31: Faded is a thin market
 
 /* usdDays: { "2026-12-30": 0.0123, ... }. Returns a function giving the WAX price in USD for a time,
    using the nearest stored day within 10 days, or null. */

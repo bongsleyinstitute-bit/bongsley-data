@@ -37,7 +37,7 @@ export async function handle(i, env, deps = {}) {
 
 function help() {
   return reply([
-    "**The Bongsley bot** · free tools from The Bongsley Institute for High Learning",
+    "**The Bongsley bot** · tools from The Bongsley Institute for High Learning",
     "• `/price` · a Faded Monsuta card's fair price, how sure that price is, and the cheapest listing right now",
     "• `/alerts` · your listing alerts. Set them up on the site: pick cards or collections and a price, and I'll message you when one is listed.",
     "• `/trader` · the wallets someone shares on the Trading List (only people who chose to be on it)",

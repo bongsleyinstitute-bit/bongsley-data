@@ -18,13 +18,16 @@ const at = usdLookup(usd);
 assert.equal(at(Date.UTC(2025, 11, 30)), 0.02); assert.equal(at(Date.UTC(2026, 0, 4)), 0.02, "nearest day within 10 days"); assert.equal(at(Date.UTC(2026, 5, 1)), null);
 const e3 = estimateFromSales([[Date.UTC(2025, 11, 30), 50, 1]], { now, usdAt: at, usdNow: 0.01 });
 assert.equal(e3.typ, 100); assert.equal(e3.conf, "r"); assert.equal(e3.min, 50, "lowest/highest sale stay in WAX at the time");
-// confidence: Good = 10+ sales in 90 days to 3+ buyers; Fair = 4+ sales in 6 months
-const many = Array.from({ length: 12 }, (_, i) => [now - i * 5 * DAY, 20 + i, 1, "buyer" + (i % 3)]);
+// confidence: Good = 5+ sales in 90 days to 2+ buyers; Fair = 3+ sales in 6 months
+const many = Array.from({ length: 6 }, (_, i) => [now - i * 5 * DAY, 20 + i, 1, "buyer" + (i % 2)]);
 const em = estimateFromSales(many, { now });
-assert.equal(em.conf, "g"); assert.equal(em.n90, 12); assert.equal(em.b90, 3);
-assert.equal(estimateFromSales(many.map(s => [s[0], s[1], 1, s[3] === "buyer2" ? "buyer1" : s[3]]), { now }).conf, "f", "only 2 buyers is not Good");
-assert.equal(estimateFromSales(many.slice(0, 4).map(s => [s[0] - 100 * DAY, s[1], 1, s[3]]), { now }).conf, "f");
-assert.equal(estimateFromSales(many.slice(0, 3).map(s => [s[0] - 100 * DAY, s[1], 1, s[3]]), { now }).conf, "r", "3 sales in 6 months is Rough");
+assert.equal(em.conf, "g"); assert.equal(em.n90, 6); assert.equal(em.b90, 2);
+assert.equal(estimateFromSales(many.map(s => [s[0], s[1], 1, "buyer0"]), { now }).conf, "f", "one buyer is not Good");
+assert.equal(estimateFromSales(many.slice(0, 4), { now }).conf, "f", "4 sales in 90 days is Fair");
+assert.equal(estimateFromSales(many.slice(0, 3).map(s => [s[0] - 100 * DAY, s[1], 1, s[3]]), { now }).conf, "f", "3 sales in 6 months is Fair");
+assert.equal(estimateFromSales(many.slice(0, 2).map(s => [s[0] - 100 * DAY, s[1], 1, s[3]]), { now }).conf, "r", "2 sales in 6 months is Rough");
+// one buyer counts for at most 4 copies a day: a sweep of 10 by one wallet is 4, not Good
+assert.equal(estimateFromSales([[now - DAY, 30, 10, "w1"]], { now }).n90, 4);
 // 10 copies bought by 7 different wallets all count
 const seven = Array.from({ length: 10 }, (_, i) => [now - DAY, 30, 1, "w" + (i % 7)]);
 assert.equal(estimateFromSales(seven, { now }).n90, 10); assert.equal(estimateFromSales(seven, { now }).conf, "g");
