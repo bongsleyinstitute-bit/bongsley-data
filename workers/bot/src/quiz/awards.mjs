@@ -11,8 +11,11 @@ import { db } from "../../../shared/schema.mjs";
 import { discord, dm, SITE, OutOfCalls, RateLimited } from "../discord.mjs";
 import { week, et, fromEt } from "./time.mjs";
 import { adminId } from "./engine.mjs";
-import { sendNft, prizeAccount } from "./chain.mjs";
+// Prizes are signed and sent by GitHub ("Send quiz prizes", scripts/send-prizes.mjs), where signing has no time limit.
+// The bot marks a prize 'ready'; GitHub sends it and marks it 'sent_new' (or 'send_failed'); the bot then tells people.
+const prizeAccount = env => env.PRIZE_ACCOUNT || "marklarprize";
 
+export { prizeAccount };
 export const CHAMP = "Trivia Week Champ", DUNCE = "Bongsley Dunce Cap", DUNCE_NICK = "Dunce Cap Wearer";
 const WAIT = 48 * 3600e3;
 const AA = ["https://wax.api.atomicassets.io", "https://wax-atomic-api.eosphere.io", "https://wax-atomic.alcor.exchange"];
@@ -49,7 +52,7 @@ export async function prizeAssets(env, b) {
   return (list || []).map(a => ({ id: String(a.asset_id), name: String(a.name || (a.data && a.data.name) || "NFT #" + a.asset_id).slice(0, 80), collection: a.collection && a.collection.collection_name }));
 }
 async function reserved(D) {
-  return new Set(((await D.prepare("SELECT prize_asset FROM quiz_awards WHERE status IN ('picked', 'awaiting_wallet', 'sending') AND prize_asset != ''").all()).results || []).map(r => r.prize_asset));
+  return new Set(((await D.prepare("SELECT prize_asset FROM quiz_awards WHERE status IN ('picked', 'awaiting_wallet', 'ready', 'sending') AND prize_asset != ''").all()).results || []).map(r => r.prize_asset));
 }
 /* Reserve a random prize for an award ('week:<Thursday>' or 'event:<id>'). Returns the award row or null if the wallet is empty. */
 export async function reservePrize(env, D, b, award, now) {
@@ -83,32 +86,28 @@ async function tryAward(env, D, b, a, now) {
     }
     return;
   }
-  const admin = await adminId(env, D, b);
-  if (!env.PRIZE_KEY) {
-    // no prize key yet: hand it to the admin to send by hand
-    await D.prepare("UPDATE quiz_awards SET status = 'failed', prize_wallet = ?, updated_at = ? WHERE award = ?").bind(wallet, now, a.award).run();
-    if (admin) await dm(env, b, admin, { content: `🎁 Please send **${a.prize_name}** (#${a.prize_asset}) from marklarprize to \`${wallet}\` for ${awardLabel(a.award)} (the prize key isn't set up, so the bot can't send it). ${assetLink(a.prize_asset)}` }).catch(() => false);
-    await dm(env, b, a.prize_to_id, { content: `🏆 You won **${a.prize_name}** in ${awardLabel(a.award)}! It'll be sent to \`${wallet}\` soon.` }).catch(() => false);
-    return;
-  }
-  await D.prepare("UPDATE quiz_awards SET status = 'sending', prize_wallet = ?, updated_at = ? WHERE award = ?").bind(wallet, now, a.award).run();
-  const r = await sendNft(env, b, { asset: a.prize_asset, to: wallet, memo: "Bongsley quiz prize: " + awardLabel(a.award) });
-  if (r.ok) {
-    await D.prepare("UPDATE quiz_awards SET status = 'sent', tx = ?, updated_at = ? WHERE award = ?").bind(r.tx, now, a.award).run();
-    await dm(env, b, a.prize_to_id, { content: `🎁 Your prize **${a.prize_name}** was sent to \`${wallet}\`. https://waxblock.io/transaction/${r.tx}` }).catch(() => false);
-    if (admin) await dm(env, b, admin, { content: `🎁 Prize sent: **${a.prize_name}** (#${a.prize_asset}) to \`${wallet}\` for ${awardLabel(a.award)}. https://waxblock.io/transaction/${r.tx}` }).catch(() => false);
-  } else {
-    const tries = a.tries + 1;
-    await D.prepare("UPDATE quiz_awards SET status = ?, tries = ?, updated_at = ? WHERE award = ?").bind(tries >= 3 ? "failed" : "sending", tries, now, a.award).run();
-    if (tries >= 3 && admin) await dm(env, b, admin, { content: `⚠️ The prize **${a.prize_name}** (#${a.prize_asset}) couldn't be sent to \`${wallet}\` for ${awardLabel(a.award)}: ${r.error}\nYou can send it yourself from marklarprize on AtomicHub: ${assetLink(a.prize_asset)}` }).catch(() => false);
-  }
+  await D.prepare("UPDATE quiz_awards SET status = 'ready', prize_wallet = ?, tries = 0, updated_at = ? WHERE award = ?").bind(wallet, now, a.award).run();
+  await dm(env, b, a.prize_to_id, { content: `🏆 You won **${a.prize_name}** in ${awardLabel(a.award)}! It's being sent to \`${wallet}\` (usually within about 15 minutes).` }).catch(() => false);
 }
-/* Prizes waiting on a wallet, a resend, or a deadline. */
+/* Prizes waiting on a wallet or a deadline, and news from GitHub's sender. */
 async function prizeChores(env, D, b, now) {
-  const rows = (await D.prepare("SELECT * FROM quiz_awards WHERE status IN ('awaiting_wallet', 'sending') ORDER BY updated_at LIMIT 3").all()).results || [];
+  const rows = (await D.prepare("SELECT * FROM quiz_awards WHERE status IN ('awaiting_wallet', 'sent_new', 'send_failed', 'ready') ORDER BY updated_at LIMIT 4").all()).results || [];
   for (const a of rows) {
     if (b.left < 8) break;
-    if (a.status === "sending" && now - a.updated_at < 10 * 60000) continue;      // a send in progress or just failed: wait a bit
+    if (a.status === "sent_new") {
+      await dm(env, b, a.prize_to_id, { content: `🎁 Your prize **${a.prize_name}** was sent to \`${a.prize_wallet}\`. https://waxblock.io/transaction/${a.tx}` }).catch(() => false);
+      const admin = await adminId(env, D, b);
+      if (admin) await dm(env, b, admin, { content: `🎁 Prize sent: **${a.prize_name}** (#${a.prize_asset}) to \`${a.prize_wallet}\` for ${awardLabel(a.award)}. https://waxblock.io/transaction/${a.tx}` }).catch(() => false);
+      await D.prepare("UPDATE quiz_awards SET status = 'sent', updated_at = ? WHERE award = ?").bind(now, a.award).run();
+      continue;
+    }
+    if (a.status === "send_failed" || (a.status === "ready" && now - a.updated_at > 3 * 3600e3)) {
+      // GitHub couldn't send it (or hasn't for 3 hours): ask the admin to send it by hand
+      const admin = await adminId(env, D, b);
+      if (admin) await dm(env, b, admin, { content: `⚠️ Please send **${a.prize_name}** (#${a.prize_asset}) from marklarprize to \`${a.prize_wallet}\` for ${awardLabel(a.award)}: the automatic send ${a.status === "send_failed" ? "failed (" + (a.tx || "unknown error").slice(0, 200) + ")" : "hasn't happened (is the prize key set up in GitHub?)"}. ${assetLink(a.prize_asset)}` }).catch(() => false);
+      await D.prepare("UPDATE quiz_awards SET status = 'failed', updated_at = ? WHERE award = ?").bind(now, a.award).run();
+      continue;
+    }
     if (a.status === "awaiting_wallet" && a.deadline && now > a.deadline) {
       // time's up: offer it to second place once, then give up (the prize stays in the wallet)
       let res = {}; try { res = JSON.parse(a.results || "{}"); } catch (e) {}
@@ -123,7 +122,7 @@ async function prizeChores(env, D, b, now) {
       }
       continue;
     }
-    await tryAward(env, D, b, a, now);
+    if (a.status === "awaiting_wallet") await tryAward(env, D, b, a, now);
   }
 }
 

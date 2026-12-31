@@ -1,8 +1,10 @@
-/* Sending a prize NFT from the prize wallet. This is the only place the bot signs anything on WAX.
+/* Sending a prize NFT from the prize wallet: the only place anything is signed on WAX for the quiz.
+   Used by GitHub's "Send quiz prizes" job (scripts/send-prizes.mjs), not by the bot itself: signing takes longer than
+   Cloudflare's free plan allows per run.
 
    Safety: it can only ever send one NFT, from the prize wallet (PRIZE_ACCOUNT, default marklarprize), using a
    limited key (PRIZE_PERMISSION, default "prize") that WAX itself only allows to transfer NFTs. The key is a
-   Cloudflare secret (PRIZE_KEY), added by the owner in Cloudflare and never written in code or chat. */
+   GitHub secret (PRIZE_KEY), added by the owner in GitHub and never written in code or chat. */
 const RPC = ["https://wax.greymass.com", "https://api.wax.alohaeos.com", "https://wax.eosphere.io", "https://wax.eu.eosamsterdam.net"];
 export const prizeAccount = env => env.PRIZE_ACCOUNT || "marklarprize";
 const validName = a => typeof a === "string" && /^[a-z1-5.]{1,12}$/.test(a) && !a.endsWith(".");

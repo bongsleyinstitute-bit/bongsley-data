@@ -155,11 +155,16 @@ test("week end: results in every server, roles and the Dunce nickname, prize han
   assert.ok(nicks.some(n => n.u === THEM && n.nick === DUNCE_NICK));
   const nk = await D.prepare("SELECT * FROM quiz_nicks WHERE discord_id = ? AND guild_id = '777'").bind(THEM).first();
   assert.equal(nk.old_nick, "Them"); assert.equal(nk.until, thisWeek.end);
-  // no prize key: the admin is asked to send it by hand, the winner is told
-  const a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
-  assert.equal(a.status, "failed"); assert.equal(a.prize_wallet, "marklarxnfts");
-  assert.ok(posts.some(p => p.ch === "dm-" + ADMIN && /send \*\*Neon Zong\*\*/.test(p.content)));
-  assert.ok(posts.some(p => p.ch === "dm-" + ME && /You won/.test(p.content)));
+  // the prize is marked ready for GitHub to send, and the winner is told
+  let a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(a.status, "ready"); assert.equal(a.prize_wallet, "marklarxnfts");
+  assert.ok(posts.some(p => p.ch === "dm-" + ME && /You won \*\*Neon Zong\*\*.*being sent to `marklarxnfts`/.test(p.content)));
+  // GitHub sent it: the bot tells the winner and the admin
+  await D.prepare("UPDATE quiz_awards SET status = 'sent_new', tx = 'abc123' WHERE award = ?").bind("week:" + last.key).run();
+  await runAwards(e, { left: 44 }, thisWeek.start + 650000);
+  assert.ok(posts.some(p => p.ch === "dm-" + ME && /was sent to `marklarxnfts`.*abc123/.test(p.content)));
+  assert.ok(posts.some(p => p.ch === "dm-" + ADMIN && /Prize sent: \*\*Neon Zong\*\*/.test(p.content)));
+  a = await D.prepare("SELECT status FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first(); assert.equal(a.status, "sent");
   // this week's prize was picked (not the one already promised) and the admin told
   const cur = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + thisWeek.key).first();
   assert.equal(cur.status, "picked"); assert.equal(cur.prize_asset, "1099511627776");

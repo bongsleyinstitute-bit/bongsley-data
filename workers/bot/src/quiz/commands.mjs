@@ -239,11 +239,11 @@ export async function bongsleyCmd(i, env) {
   }
   if (o.name === "prize") {
     const cur = week(now), nx = week(cur.end + 1000);
-    const rows = (await D.prepare("SELECT award, prize_name, prize_asset, status, prize_wallet FROM quiz_awards WHERE award IN (?, ?) OR status IN ('awaiting_wallet', 'sending', 'failed')").bind("week:" + cur.key, "week:" + nx.key).all()).results || [];
+    const rows = (await D.prepare("SELECT award, prize_name, prize_asset, status, prize_wallet FROM quiz_awards WHERE award IN (?, ?) OR status IN ('awaiting_wallet', 'ready', 'failed')").bind("week:" + cur.key, "week:" + nx.key).all()).results || [];
     const have = await prizeAssets(env, b).catch(() => null);
     return reply([...rows.map(a => `• ${a.award}: ${a.prize_name ? `**${a.prize_name}** (#${a.prize_asset})` : "no prize"} · ${a.status}${a.prize_wallet ? " → " + a.prize_wallet : ""}`),
       have ? `Prize wallet: ${have.length} NFT${have.length === 1 ? "" : "s"}.` : "The prize wallet couldn't be read just now.",
-      env.PRIZE_KEY ? "Prize key: set up." : "⚠️ Prize key: not set up yet, so prizes can't be sent automatically."].join("\n") || "Nothing yet.", { ephemeral: true });
+      "Prizes marked ready are sent by GitHub's \"Send quiz prizes\" job (every 10 minutes) with the prize key kept there."].join("\n") || "Nothing yet.", { ephemeral: true });
   }
   if (o.name === "reports") {
     const r = (await D.prepare("SELECT p.name, p.note, p.at, r.question FROM quiz_reports p LEFT JOIN quiz_rounds r ON r.id = p.round_id ORDER BY p.id DESC LIMIT 10").all()).results || [];
