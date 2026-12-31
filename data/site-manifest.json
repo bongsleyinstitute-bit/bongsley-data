@@ -95,6 +95,12 @@
   ],
   "assets/js/flats-rates.js": [
    "a11b84031257101d68e1c37bbab3a6e80f12381ae3213c04687f0c5b8131d2bb"
+  ],
+  "assets/js/account.js": [
+   "0135fae1e41b2c20a868ef52a76efb35c2c472c41938e33ddd6bde9a59007075"
+  ],
+  "assets/js/traders.js": [
+   "a02b5e0dcc833f2c3e9798459f918500c8ec66c746972f67ff9000fea697a053"
   ]
  },
  "pages": {
@@ -215,6 +221,19 @@
    "../../assets/js/wax.js",
    "../../assets/js/scanner-engine.js",
    "../../assets/js/scanner-ui.js"
+  ],
+  "account/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js",
+   "../assets/js/safety.js",
+   "../assets/js/account.js"
+  ],
+  "traders/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js",
+   "../assets/js/traders.js"
   ]
  }
 }
