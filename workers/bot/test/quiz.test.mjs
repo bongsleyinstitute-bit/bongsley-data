@@ -240,11 +240,12 @@ test("the prize transfer is signed by the limited prize key, for one NFT only", 
   const started = performance.now();
   const tx = await buildTransfer({ PRIZE_KEY: String(key), PRIZE_ACCOUNT: "marklarprize", PRIZE_PERMISSION: "prize" }, info, { asset: "1099511627777", to: "marklarxnfts", memo: "prize" });
   const ms = performance.now() - started;
-  const signed = A.PackedTransaction.from(tx.packed).getSignedTransaction();
-  const act = signed.actions[0];
+  const packed = A.PackedTransaction.from(tx.packed), signed = packed.getSignedTransaction(), bare = packed.getTransaction();
+  const act = bare.actions[0];
   assert.equal(String(act.account), "atomicassets"); assert.equal(String(act.name), "transfer");
   assert.deepEqual(act.authorization.map(x => String(x.actor) + "@" + String(x.permission)), ["marklarprize@prize"]);
-  const pub = signed.signatures[0].recoverDigest(signed.signingDigest(info.chain_id));
+  const pub = signed.signatures[0].recoverDigest(bare.signingDigest(info.chain_id));
+  assert.equal(tx.id, String(bare.id));
   assert.equal(String(pub), String(key.toPublic()));
   await assert.rejects(buildTransfer({ PRIZE_KEY: String(key) }, info, { asset: "1", to: "Not A Wallet!" }), /bad prize transfer/);
   console.log("signing took", ms.toFixed(1), "ms (first run includes loading the library)");

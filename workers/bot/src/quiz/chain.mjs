@@ -47,11 +47,12 @@ export async function buildTransfer(env, info, { asset, to, memo }) {
   const action = A.Action.from({ account: "atomicassets", name: "transfer", authorization: [{ actor: from, permission }],
     data: { from, to, asset_ids: [String(asset)], memo: String(memo || "").slice(0, 200) } }, A.ABI.from(ATOMIC_TRANSFER_ABI));
   const plain = { ...header, context_free_actions: [], actions: [action], transaction_extensions: [] };
-  const signature = key.signDigest(A.Transaction.from(plain).signingDigest(info.chain_id));
-  const signed = A.SignedTransaction.from({ ...plain, signatures: [signature], context_free_data: [] });
+  const tx = A.Transaction.from(plain), digest = tx.signingDigest(info.chain_id);   // (digest of the bare transaction, without signatures)
+  const signature = key.signDigest(digest);
   // check before sending: the signature must belong to the prize key
-  if (!String(signature.recoverDigest(signed.signingDigest(info.chain_id))).includes(String(key.toPublic()).slice(-20))) throw new Error("signature check failed");
-  return { packed: JSON.parse(JSON.stringify(A.PackedTransaction.fromSigned(signed))), id: String(signed.id), publicKey: String(key.toPublic()) };
+  if (String(signature.recoverDigest(digest)) !== String(key.toPublic())) throw new Error("signature check failed");
+  const signed = A.SignedTransaction.from({ ...plain, signatures: [signature], context_free_data: [] });
+  return { packed: JSON.parse(JSON.stringify(A.PackedTransaction.fromSigned(signed))), id: String(tx.id), publicKey: String(key.toPublic()) };
 }
 
 export async function sendNft(env, b, prize, fetcher = fetch) {
