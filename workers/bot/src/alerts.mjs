@@ -222,6 +222,13 @@ export async function runAlerts(env, b, now = Date.now()) {
       const needCards = rules.some(r => r.rule_type === "pct") || fresh.some(l => l.col === "fadedmonsuta");
       const cards = needCards ? await loadCards(b, now) : null;
       const found = matches(fresh, rules, cards);
+      // nobody is alerted about their own listing (a wallet they linked on the site)
+      if (found.size) {
+        const who = [...found.keys()].slice(0, 90);
+        const own = (await D.prepare(`SELECT account, discord_id FROM wallets WHERE discord_id IN (${who.map(() => "?").join(",")})`).bind(...who).all()).results || [];
+        const mine = new Set(own.map(w => w.discord_id + "|" + w.account));
+        for (const [id, list] of [...found]) { const keep = list.filter(m => !mine.has(id + "|" + m.l.seller)); if (keep.length) found.set(id, keep); else found.delete(id); }
+      }
       const newIds = ids.filter(x => !seen.has(x));
       if (newIds.length) writes.push(D.prepare(`INSERT OR IGNORE INTO alert_seen (sale_id, at) SELECT value, ? FROM json_each(?)`).bind(now, JSON.stringify(newIds)));
       await loadSettings([...found.keys()]);

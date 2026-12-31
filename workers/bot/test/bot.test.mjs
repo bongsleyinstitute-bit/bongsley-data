@@ -285,3 +285,16 @@ test("a run stays inside the free plan: few outside calls and database queries, 
   assert.ok(e.DB.queries <= 20, "database queries: " + e.DB.queries);
   console.log(`  run with 120 rules and 50 listings: ${outside} outside calls, ${e.DB.queries} database queries, ${ms.toFixed(1)} ms (includes the test database)`);
 });
+
+test("nobody is alerted about their own listing", async () => {
+  reset(); const e = env();
+  await addRule(e, ME, "faded", "fadedmonsuta", 100, "any");
+  await addRule(e, YOU, "faded", "fadedmonsuta", 100, "any");
+  const D = await db(e);
+  await D.prepare("INSERT INTO wallets (account, discord_id, source, verified_at, created_at) VALUES ('marklarxnfts', ?, 'verified', 1, 1)").bind(ME).run();
+  listings = [sale(1, 100, 4, { seller: "marklarxnfts" }), sale(2, 100, 5)];
+  await tick(e, NOW);
+  const toMe = sent.find(s => s.to === "dm-" + ME), toYou = sent.find(s => s.to === "dm-" + YOU);
+  assert.deepEqual(toMe.embeds.map(x => x.url.split("/").pop()), ["2"]);
+  assert.deepEqual(toYou.embeds.map(x => x.url.split("/").pop()), ["1", "2"]);
+});

@@ -11,7 +11,7 @@ routes = [ { pattern = "bot.bongsleyinstitute.com/*", zone_name = "bongsleyinsti
 DISCORD_APP_ID = "1587676969393332276"
 DISCORD_PUBLIC_KEY = "3d379f9e74631254aa24c6f14996abbc577ef6e77b92f2ecaf5db49edd47ef8c"
 # The Bongsley Institute's Discord server (for pings in #bongsley-bot-notifications)
-HOME_GUILD_ID = ""
+HOME_GUILD_ID = "1007757384443244554"
 
 [triggers]
 crons = ["* * * * *"]
