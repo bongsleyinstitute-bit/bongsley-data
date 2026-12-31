@@ -5,15 +5,18 @@
       average price. Sales mixing different cards are left out before the September 2026 change (when bundling
       different NFTs stopped); after it there shouldn't be any, so any found are counted as a data problem.
    2. Each sale is turned into US dollars using WAX's price on the day it sold, then back into WAX at today's price.
-      That keeps old sales fair even though WAX's dollar value changed.
+      That keeps old sales fair even though WAX's dollar value changed. The change is capped at 3x up or down:
+      card prices in WAX don't follow WAX's dollar price fully, so a years-old sale can't balloon.
    3. Newer sales count more: a sale's weight halves every 90 days (a sale 90 days ago counts half, 180 days a quarter).
    4. Low, typical and high are the weighted 25th, 50th (median) and 75th percentiles, so one odd sale
       (a 1-WAX dump, or a wallet selling to itself) can't swing the estimate.
-   5. Confidence: Good = 10+ sales in the last 90 days. Fair = 3+ sales in the last 6 months.
+   5. Confidence counts the different days the card sold on (so one buyer sweeping 10 copies in a day counts once):
+      Good = sold on 10+ different days in the last 90 days. Fair = sold on 3+ different days in the last 6 months.
       Rough = fewer than that (older sales carry it). No sales = estimated from cards of the same set and rarity. */
 
 export const DAY = 864e5;
 export const HALF_LIFE_DAYS = 90;
+export const MAX_ADJUST = 3;
 
 /* usdDays: { "2026-12-30": 0.0123, ... }. Returns a function giving the WAX price in USD for a time,
    using the nearest stored day within 10 days, or null. */
@@ -61,20 +64,25 @@ export function estimateFromSales(sales, { now = Date.now(), usdAt = () => null,
   const list = (sales || []).filter(s => s && s[1] > 0 && s[0] > 0);
   if (!list.length) return null;
   const items = [];
-  let n90 = 0, n180 = 0, minS = null, maxS = null, lastAt = 0, adjusted = 0;
+  let minS = null, maxS = null, lastAt = 0, adjusted = 0;
+  const days90 = new Set(), days180 = new Set();
   for (const [at, wax, copiesRaw] of list) {
-    const copies = Math.max(1, copiesRaw || 1), age = Math.max(0, (now - at) / DAY);
-    if (age <= 90) n90++;
-    if (age <= 182) n180++;
+    const copies = Math.max(1, copiesRaw || 1), age = Math.max(0, (now - at) / DAY), day = new Date(at).toISOString().slice(0, 10);
+    if (age <= 90) days90.add(day);
+    if (age <= 182) days180.add(day);
     if (at > lastAt) lastAt = at;
     if (!minS || wax < minS[0]) minS = [wax, at];
     if (!maxS || wax > maxS[0]) maxS = [wax, at];
     let v = wax;
     const then = usdAt(at);
-    if (then && usdNow) { v = wax * then / usdNow; if (Math.abs(then - usdNow) / usdNow > 0.001) adjusted++; }
+    if (then && usdNow) {
+      const f = Math.min(MAX_ADJUST, Math.max(1 / MAX_ADJUST, then / usdNow));
+      v = wax * f; if (Math.abs(f - 1) > 0.001) adjusted++;
+    }
     items.push({ v, w: copies * Math.pow(0.5, age / HALF_LIFE_DAYS) });
   }
   const low = weightedPercentile(items, 0.25), typ = weightedPercentile(items, 0.5), high = weightedPercentile(items, 0.75);
+  const n90 = days90.size, n180 = days180.size;            // different days with sales
   const conf = n90 >= 10 ? "g" : n180 >= 3 ? "f" : "r";
   return { low: r4(low), typ: r4(typ), high: r4(high), conf, n90, n180, nAll: list.length,
     min: r4(minS[0]), minAt: minS[1], max: r4(maxS[0]), maxAt: maxS[1], lastAt, adjusted };

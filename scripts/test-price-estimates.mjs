@@ -36,4 +36,12 @@ assert.deepEqual(readSale({ price, assets: [asset(5)] }, "fadedmonsuta"), { kind
 assert.deepEqual(readSale({ price, assets: [asset(5), asset(5), asset(5)] }, "fadedmonsuta"), { kind: "ok", template: "5", perCopy: 1, copies: 3 });
 assert.equal(readSale({ price, assets: [asset(5), asset(6)] }, "fadedmonsuta").kind, "mixed");
 assert.equal(readSale({ price: { ...price, token_symbol: "USD" }, assets: [asset(5)] }, "fadedmonsuta").kind, "skip");
+// one buyer sweeping 12 copies on one day is not "Good"
+const sweep = Array.from({ length: 12 }, () => [now - 2 * DAY, 300, 1]);
+assert.equal(estimateFromSales(sweep, { now }).conf, "r"); assert.equal(estimateFromSales(sweep, { now }).n90, 1);
+// the dollar adjustment is capped at 3x either way
+const e4 = estimateFromSales([[Date.UTC(2025, 11, 30), 50, 1]], { now, usdAt: () => 0.30, usdNow: 0.01 });
+assert.equal(e4.typ, 150, "capped at 3x");
+const e5 = estimateFromSales([[Date.UTC(2025, 11, 30), 90, 1]], { now, usdAt: () => 0.001, usdNow: 0.01 });
+assert.equal(e5.typ, 30, "capped at 1/3");
 console.log("price estimate tests passed");
