@@ -35,7 +35,15 @@ export async function buildTransfer(env, info, { asset, to, memo }) {
   const from = prizeAccount(env), permission = env.PRIZE_PERMISSION || "prize";
   if (!validName(to) || !/^\d{1,20}$/.test(String(asset))) throw new Error("bad prize transfer");
   const key = A.PrivateKey.from(env.PRIZE_KEY);
-  const header = A.API.v1.GetInfoResponse.from(info).getTransactionHeader(120);
+  // transaction header from the chain's last irreversible block (expires 2 minutes after the chain's current time)
+  const id = String(info.last_irreversible_block_id), hexAt = (o, n) => id.substr(o * 2, n * 2);
+  const le32 = h => (parseInt(h.substr(6, 2) + h.substr(4, 2) + h.substr(2, 2) + h.substr(0, 2), 16)) >>> 0;
+  const header = {
+    expiration: new Date(Date.parse(String(info.head_block_time).replace(/Z?$/, "Z")) + 120000).toISOString().slice(0, 19),
+    ref_block_num: parseInt(hexAt(0, 4), 16) & 0xffff,
+    ref_block_prefix: le32(hexAt(8, 4)),
+    max_net_usage_words: 0, max_cpu_usage_ms: 0, delay_sec: 0
+  };
   const action = A.Action.from({ account: "atomicassets", name: "transfer", authorization: [{ actor: from, permission }],
     data: { from, to, asset_ids: [String(asset)], memo: String(memo || "").slice(0, 200) } }, A.ABI.from(ATOMIC_TRANSFER_ABI));
   const tx = A.Transaction.from({ ...header, actions: [action] });
