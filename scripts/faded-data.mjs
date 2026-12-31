@@ -4,8 +4,10 @@
 //   data/wax-usd.json          daily WAX price in US dollars (kept and added to each day; older days filled once)
 //   data/faded-old-sales.json  up to 30 sales older than a year, for cards that rarely sell (refreshed every 2 weeks)
 //   data/faded-estimates.json  fair-price estimate per card: low, typical, high, confidence (see price-estimates.mjs)
+//   data/faded-cards.json      card names, sets and fair prices in one small file, for the Discord bot
 import { readFile, writeFile } from "node:fs/promises";
 import { estimateFromSales, similarEstimate, usdLookup, readSale } from "./price-estimates.mjs";
+import { setOf, setName, cardName } from "./faded-sets.mjs";
 // Bundles of different NFTs stopped being possible in September 2026; mixed sales after this are a data problem.
 const MIXED_CUTOFF = Date.UTC(2026, 8, 1);
 const COL = "fadedmonsuta";
@@ -52,7 +54,7 @@ console.log("templates:", templates.length, "missing stats:", missingStats);
 // ---- sales in the last 365 days ----
 const since = Date.now() - 365 * 864e5;
 const sales = {};
-let bundles = 0, seen = 0, mixedAfter = 0, lastMixed = 0, multiCopy = 0;
+let bundles = 0, seen = 0, mixedAfter = 0, lastMixed = 0, multiCopy = 0, selfSales = 0;
 for (let page = 1; page <= 400; page++) {
   const d = await aa(`/atomicmarket/v1/sales?collection_name=${COL}&state=3&after=${since}&limit=100&page=${page}&sort=updated&order=desc`);
   for (const s of d) {
@@ -63,9 +65,10 @@ for (let page = 1; page <= 400; page++) {
       if (at >= MIXED_CUTOFF) { mixedAfter++; console.log("note: a sale mixing different cards after the September change:", s.sale_id, new Date(at).toISOString()); }
       continue;
     }
+    if (r.kind === "self") { selfSales++; continue; }
     if (r.kind !== "ok") continue;
     if (r.copies > 1) multiCopy++;
-    (sales[r.template] = sales[r.template] || []).push([at, r.perCopy, r.copies]);
+    (sales[r.template] = sales[r.template] || []).push([at, r.perCopy, r.copies, r.buyer || null]);
   }
   if (d.length < 100) break;
   await sleep(150);
@@ -92,7 +95,7 @@ for (let page = 1; page <= 100; page++) {
   await sleep(150);
 }
 await writeFile("data/faded-prices.json", JSON.stringify({ v: 1, asOf: Date.now(), since, salesSeen: seen, bundlesSkipped: bundles, multiCopySales: multiCopy, templates: prices, floor }));
-console.log("sales seen:", seen, "multi-copy:", multiCopy, "mixed skipped:", bundles, "(after Sept:", mixedAfter + ")", "templates with sales:", Object.keys(prices).length, "listed:", Object.keys(floor).length);
+console.log("sales seen:", seen, "self-sales left out:", selfSales, "multi-copy:", multiCopy, "mixed skipped:", bundles, "(after Sept:", mixedAfter + ")", "templates with sales:", Object.keys(prices).length, "listed:", Object.keys(floor).length);
 
 // ---- WAX price in USD, one value per day ----
 let usd = { v: 1, days: {} };
@@ -187,9 +190,23 @@ for (const t of templates) {
   if (e) est[t.id] = e;
 }
 for (const t of templates) if (!est[t.id]) { const e = similarEstimate(t, templates, est); if (e) est[t.id] = e; }
-// compact: [low, typical, high, confidence, sales 90d, sales 6mo, sales total, lowest sale, its time, highest sale, its time, last sale time, similar cards]
+// compact: [low, typical, high, confidence, sales 90d, sales 6mo, sales total, lowest sale, its time, highest sale, its time,
+//           last sale time, similar cards, buyers 90d, buyers 6mo, similar cards that sold most recently]
+// (sales 90d / 6mo count copies, at most 4 per buyer per day)
 const compact = {};
-for (const [id, e] of Object.entries(est)) compact[id] = [e.low, e.typ, e.high, e.conf, e.n90, e.n180, e.nAll, e.min ?? null, e.minAt ?? null, e.max ?? null, e.maxAt ?? null, e.lastAt ?? null, e.similar ?? null];
+for (const [id, e] of Object.entries(est)) compact[id] = [e.low, e.typ, e.high, e.conf, e.n90, e.n180, e.nAll, e.min ?? null, e.minAt ?? null, e.max ?? null, e.maxAt ?? null, e.lastAt ?? null, e.similar ?? null, e.b90 ?? 0, e.b180 ?? 0, e.peers ?? null];
 const counts = Object.values(est).reduce((m, e) => (m[e.conf] = (m[e.conf] || 0) + 1, m), {});
 await writeFile("data/faded-estimates.json", JSON.stringify({ v: 1, asOf: nowMs, usdNow, usdDay: lastDay, halfLifeDays: 90, mixedCutoff: MIXED_CUTOFF, lastMixedSale: lastMixed || null, mixedAfterCutoff: mixedAfter, templates: compact }));
 console.log("estimates:", Object.keys(est).length, JSON.stringify(counts));
+
+// ---- one small file for the Discord bot's /price command and alerts ----
+// [name, set, rarity, low, typical, high, confidence, sales 90d, buyers 90d, sales 6mo, image, last sale, similar cards]
+const bot = {};
+for (const t of templates) {
+  if (t.issued - (t.burned || 0) <= 0) continue;
+  const e = est[t.id];
+  bot[t.id] = [cardName(t), setName(setOf(t)), t.rarity || "", e ? e.low : null, e ? e.typ : null, e ? e.high : null, e ? e.conf : null,
+    e ? e.n90 : 0, e ? e.b90 || 0 : 0, e ? e.n180 : 0, t.img || "", e ? e.lastAt || null : null, e ? e.similar || 0 : 0];
+}
+await writeFile("data/faded-cards.json", JSON.stringify({ v: 1, asOf: nowMs, usdNow, cards: bot }));
+console.log("bot card file:", Object.keys(bot).length, "cards");
