@@ -53,12 +53,9 @@
    "5c1d882c6541e111200dd172ecb45d4d4926b5a106ebb106260a5c02bda3af1d"
   ],
   "assets/js/site.js": [
-   "8622dfaa15737b3db3b3b7afdf6b72baa03c5d3178b3f19042b83a3c4e4e071f",
-   "cc72d34b3f5c1002726df781c210388f1cbcd01638e5e96ced1d84d3939f7aff",
-   "71da2b5cc3ae462304cb30317b7697d27a55bd98f71b27ec3033f625d031c08b",
-   "be0ed1bf113a11519dc35433011737e43abc38062d49c8239746b0c587a60b49",
    "630b0fbee3945ad07dec098e2d07319c1f796364fb9833194971c54439620527",
-   "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22"
+   "fcebaa79764f71102f3a4c8cff2cb7a8a588ee3c8d47694295bc8c9db379bb22",
+   "75ac84a6d1f323f38c3c6b60a44eb7bf451d2ab612875ed3b6f7f992c4cf8bdf"
   ],
   "assets/js/wax.js": [
    "879a4976838ffef16c3fb1c3cf684102fe5f0fbd0c2cbb9c0dba8b5c10472cf6",
@@ -108,7 +105,8 @@
    "a11b84031257101d68e1c37bbab3a6e80f12381ae3213c04687f0c5b8131d2bb"
   ],
   "assets/js/account.js": [
-   "0135fae1e41b2c20a868ef52a76efb35c2c472c41938e33ddd6bde9a59007075"
+   "0135fae1e41b2c20a868ef52a76efb35c2c472c41938e33ddd6bde9a59007075",
+   "f9fb938404b7646ff91afe0d7fc1cc16f4e81f7eb539ec28a4d6154f08dcb19e"
   ],
   "assets/js/traders.js": [
    "a02b5e0dcc833f2c3e9798459f918500c8ec66c746972f67ff9000fea697a053"
@@ -127,6 +125,9 @@
   ],
   "assets/js/card-picker.js": [
    "d73156da24991fa69bf475162b535d3bda0885347f5bde4d0a39db2ca2ee386e"
+  ],
+  "assets/js/quiz-questions.js": [
+   "7b7fe1d1739cbf733e703a19c8041f2cf4a9519be34421691793721d89a1264d"
   ]
  },
  "pages": {
@@ -296,6 +297,14 @@
    "../assets/js/site.js",
    "../site-text.js",
    "../assets/js/art.js"
+  ],
+  "quiz-questions/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js",
+   "../assets/js/wax.js",
+   "../assets/js/tools-common.js",
+   "../assets/js/quiz-questions.js"
   ]
  }
 }
