@@ -233,7 +233,9 @@ test("/wallet, /quiz setup and /quiz pause", async () => {
 });
 
 test("the prize transfer is signed by the limited prize key, for one NFT only", async t => {
+  const t0 = performance.now();
   let A; try { A = await import("@wharfkit/antelope"); } catch (e) { t.skip("signing library not installed here (it is on GitHub)"); return; }
+  console.log("loading the signing library:", (performance.now() - t0).toFixed(1), "ms");
   const key = A.PrivateKey.generate("K1");
   const info = { chain_id: "1064487b3cd1a897ce03ae5b6a865651747e2e152090f99c1d19d44e01aea5a4", head_block_num: 100, last_irreversible_block_num: 90,
     last_irreversible_block_id: "0000005a" + "ab".repeat(28), head_block_id: "00000064" + "cd".repeat(28), head_block_time: "2026-12-31T12:00:00.000" };
@@ -248,5 +250,7 @@ test("the prize transfer is signed by the limited prize key, for one NFT only", 
   assert.equal(tx.id, String(bare.id));
   assert.equal(String(pub), String(key.toPublic()));
   await assert.rejects(buildTransfer({ PRIZE_KEY: String(key) }, info, { asset: "1", to: "Not A Wallet!" }), /bad prize transfer/);
-  console.log("signing took", ms.toFixed(1), "ms (first run includes loading the library)");
+  const t2 = performance.now();
+  for (let k = 0; k < 5; k++) await buildTransfer({ PRIZE_KEY: String(key) }, info, { asset: "1099511627777", to: "marklarxnfts", memo: "prize " + k });
+  console.log("first signing (with loading the library):", ms.toFixed(1), "ms; after that:", ((performance.now() - t2) / 5).toFixed(1), "ms each");
 });
