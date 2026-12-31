@@ -1,0 +1,104 @@
+/* Fair-price estimates for each card from its past sales (used by faded-data.mjs; tested by test-price-estimates.mjs).
+
+   Price Estimate Method (also explained on the site):
+   1. Every sale of the card counts. A sale of several copies of the same card counts as that many copies at their
+      average price. Sales mixing different cards are left out before the September 2026 change (when bundling
+      different NFTs stopped); after it there shouldn't be any, so any found are counted as a data problem.
+   2. Each sale is turned into US dollars using WAX's price on the day it sold, then back into WAX at today's price.
+      That keeps old sales fair even though WAX's dollar value changed.
+   3. Newer sales count more: a sale's weight halves every 90 days (a sale 90 days ago counts half, 180 days a quarter).
+   4. Low, typical and high are the weighted 25th, 50th (median) and 75th percentiles, so one odd sale
+      (a 1-WAX dump, or a wallet selling to itself) can't swing the estimate.
+   5. Confidence: Good = 10+ sales in the last 90 days. Fair = 3+ sales in the last 6 months.
+      Rough = fewer than that (older sales carry it). No sales = estimated from cards of the same set and rarity. */
+
+export const DAY = 864e5;
+export const HALF_LIFE_DAYS = 90;
+
+/* usdDays: { "2026-12-30": 0.0123, ... }. Returns a function giving the WAX price in USD for a time,
+   using the nearest stored day within 10 days, or null. */
+export function usdLookup(usdDays) {
+  const days = Object.keys(usdDays || {}).filter(d => usdDays[d] > 0).sort();
+  const at = d => usdDays[d];
+  return ms => {
+    if (!days.length) return null;
+    const key = new Date(ms).toISOString().slice(0, 10);
+    if (usdDays[key] > 0) return at(key);
+    // binary search for the nearest day
+    let lo = 0, hi = days.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (days[mid] < key) lo = mid + 1; else hi = mid; }
+    let best = null, bestGap = Infinity;
+    for (const i of [lo - 1, lo]) {
+      if (i < 0 || i >= days.length) continue;
+      const gap = Math.abs(Date.parse(days[i]) - Date.parse(key)) / DAY;
+      if (gap < bestGap) { bestGap = gap; best = days[i]; }
+    }
+    return best && bestGap <= 10 ? at(best) : null;
+  };
+}
+
+export function weightedPercentile(items, q) {     // items: [{v, w}]
+  const a = items.filter(x => x.w > 0 && isFinite(x.v)).sort((x, y) => x.v - y.v);
+  if (!a.length) return null;
+  const total = a.reduce((s, x) => s + x.w, 0);
+  let run = 0;
+  for (let i = 0; i < a.length; i++) {
+    const next = run + a[i].w;
+    if (next / total >= q) {
+      // smooth between neighbours so two equal-weight sales give their midpoint for the median
+      if (Math.abs(next / total - q) < 1e-9 && i + 1 < a.length) return (a[i].v + a[i + 1].v) / 2;
+      return a[i].v;
+    }
+    run = next;
+  }
+  return a[a.length - 1].v;
+}
+
+const r4 = x => x == null ? null : Math.round(x * 1e4) / 1e4;
+
+/* sales: [[timeMs, waxPerCopy, copies], ...]. Returns null when there are no sales. */
+export function estimateFromSales(sales, { now = Date.now(), usdAt = () => null, usdNow = null } = {}) {
+  const list = (sales || []).filter(s => s && s[1] > 0 && s[0] > 0);
+  if (!list.length) return null;
+  const items = [];
+  let n90 = 0, n180 = 0, minS = null, maxS = null, lastAt = 0, adjusted = 0;
+  for (const [at, wax, copiesRaw] of list) {
+    const copies = Math.max(1, copiesRaw || 1), age = Math.max(0, (now - at) / DAY);
+    if (age <= 90) n90++;
+    if (age <= 182) n180++;
+    if (at > lastAt) lastAt = at;
+    if (!minS || wax < minS[0]) minS = [wax, at];
+    if (!maxS || wax > maxS[0]) maxS = [wax, at];
+    let v = wax;
+    const then = usdAt(at);
+    if (then && usdNow) { v = wax * then / usdNow; if (Math.abs(then - usdNow) / usdNow > 0.001) adjusted++; }
+    items.push({ v, w: copies * Math.pow(0.5, age / HALF_LIFE_DAYS) });
+  }
+  const low = weightedPercentile(items, 0.25), typ = weightedPercentile(items, 0.5), high = weightedPercentile(items, 0.75);
+  const conf = n90 >= 10 ? "g" : n180 >= 3 ? "f" : "r";
+  return { low: r4(low), typ: r4(typ), high: r4(high), conf, n90, n180, nAll: list.length,
+    min: r4(minS[0]), minAt: minS[1], max: r4(maxS[0]), maxAt: maxS[1], lastAt, adjusted };
+}
+
+/* For cards with no sales at all: the median "typical" price of cards with the same set and rarity that do have
+   an estimate (needs at least 3 of them). Returns { low, typ, high, conf:"s", similar:n } or null. */
+export function similarEstimate(card, all, estimates) {
+  const peers = all.filter(t => t.id !== card.id && t.schema === card.schema && (t.rarity || "") === (card.rarity || "") && estimates[t.id] && estimates[t.id].conf !== "s");
+  if (peers.length < 3) return null;
+  const typs = peers.map(t => estimates[t.id].typ).sort((a, b) => a - b);
+  const q = p => typs[Math.min(typs.length - 1, Math.max(0, Math.round((typs.length - 1) * p)))];
+  return { low: r4(q(0.25)), typ: r4(q(0.5)), high: r4(q(0.75)), conf: "s", similar: peers.length, n90: 0, n180: 0, nAll: 0 };
+}
+
+/* One AtomicMarket sale -> how to count it. Returns { kind: "ok", template, perCopy, copies }
+   or { kind: "mixed" } (different cards in one sale) or { kind: "skip" }. */
+export function readSale(s, collection) {
+  if (!s || !s.price || s.price.token_symbol !== "WAX" || !Array.isArray(s.assets) || !s.assets.length) return { kind: "skip" };
+  const ids = new Set(), cols = new Set();
+  for (const a of s.assets) { cols.add(a.collection && a.collection.collection_name); ids.add(a.template ? String(a.template.template_id) : "none"); }
+  if (cols.size !== 1 || !cols.has(collection)) return { kind: "skip" };
+  if (ids.size !== 1 || ids.has("none")) return { kind: "mixed" };
+  const total = Number(s.price.amount) / 10 ** Number(s.price.token_precision);
+  if (!(total > 0)) return { kind: "skip" };
+  return { kind: "ok", template: [...ids][0], perCopy: total / s.assets.length, copies: s.assets.length };
+}

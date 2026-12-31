@@ -17,13 +17,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Collect Faded templates, prices and WAX/USD
+      - name: Check the price estimate math
+        run: node scripts/test-price-estimates.mjs
+      - name: Collect Faded templates, prices, WAX/USD and price estimates
         run: node scripts/faded-data.mjs
       - name: Save the results
         run: |
           git config user.name "Bongsley daily data"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/faded-templates.json data/faded-prices.json
+          git add data/faded-templates.json data/faded-prices.json data/faded-estimates.json data/faded-old-sales.json
           if [ -f data/wax-usd.json ]; then git add data/wax-usd.json; fi
           git commit -m "Daily Faded data $(date -u +%Y-%m-%d)" || echo "Nothing new to save"
           git pull --rebase && git push

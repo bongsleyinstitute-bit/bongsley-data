@@ -1,0 +1,39 @@
+// node scripts/test-price-estimates.mjs  (also run by the daily job before it writes anything)
+import assert from "node:assert/strict";
+import { estimateFromSales, weightedPercentile, usdLookup, similarEstimate, readSale, DAY } from "./price-estimates.mjs";
+const now = Date.UTC(2026, 11, 30);
+// percentiles
+assert.equal(weightedPercentile([{ v: 10, w: 1 }, { v: 20, w: 1 }], 0.5), 15);
+assert.equal(weightedPercentile([{ v: 10, w: 1 }, { v: 20, w: 1 }, { v: 30, w: 1 }], 0.5), 20);
+assert.equal(weightedPercentile([{ v: 1, w: 1 }, { v: 100, w: 1 }, { v: 100, w: 1 }, { v: 100, w: 1 }, { v: 10000, w: 1 }], 0.5), 100, "outliers don't move the median");
+// recent sales weigh more
+const e1 = estimateFromSales([[now - 1 * DAY, 100, 1], [now - 360 * DAY, 10, 1]], { now });
+assert.ok(e1.typ > 50, "recent sale dominates: " + e1.typ);
+// multi-copy sale counts per copy
+const e2 = estimateFromSales([[now - DAY, 10, 3], [now - DAY, 40, 1]], { now });
+assert.equal(e2.typ, 10, "3 copies at 10 outweigh 1 at 40");
+// USD adjustment: WAX was worth twice as much then -> old sale worth twice the WAX today
+const usd = { "2025-12-30": 0.02, "2026-12-30": 0.01 };
+const at = usdLookup(usd);
+assert.equal(at(Date.UTC(2025, 11, 30)), 0.02); assert.equal(at(Date.UTC(2026, 0, 4)), 0.02, "nearest day within 10 days"); assert.equal(at(Date.UTC(2026, 5, 1)), null);
+const e3 = estimateFromSales([[Date.UTC(2025, 11, 30), 50, 1]], { now, usdAt: at, usdNow: 0.01 });
+assert.equal(e3.typ, 100); assert.equal(e3.conf, "r"); assert.equal(e3.min, 50, "lowest/highest sale stay in WAX at the time");
+// confidence
+const many = Array.from({ length: 12 }, (_, i) => [now - i * 5 * DAY, 20 + i, 1]);
+assert.equal(estimateFromSales(many, { now }).conf, "g");
+assert.equal(estimateFromSales(many.slice(0, 3).map(s => [s[0] - 100 * DAY, s[1], 1]), { now }).conf, "f");
+assert.equal(estimateFromSales([], { now }), null);
+// similar cards
+const all = [{ id: 1, schema: "a", rarity: "Rare" }, { id: 2, schema: "a", rarity: "Rare" }, { id: 3, schema: "a", rarity: "Rare" }, { id: 4, schema: "a", rarity: "Rare" }, { id: 5, schema: "a", rarity: "Epic" }];
+const est = { 1: { typ: 10, conf: "g" }, 2: { typ: 20, conf: "f" }, 3: { typ: 30, conf: "r" }, 5: { typ: 999, conf: "g" } };
+const s4 = similarEstimate(all[3], all, est);
+assert.equal(s4.typ, 20); assert.equal(s4.conf, "s"); assert.equal(s4.similar, 3);
+assert.equal(similarEstimate({ id: 9, schema: "b", rarity: "x" }, all, est), null);
+// reading sales
+const asset = (t, c = "fadedmonsuta") => ({ collection: { collection_name: c }, template: t ? { template_id: String(t) } : null });
+const price = { amount: "300000000", token_precision: 8, token_symbol: "WAX" };
+assert.deepEqual(readSale({ price, assets: [asset(5)] }, "fadedmonsuta"), { kind: "ok", template: "5", perCopy: 3, copies: 1 });
+assert.deepEqual(readSale({ price, assets: [asset(5), asset(5), asset(5)] }, "fadedmonsuta"), { kind: "ok", template: "5", perCopy: 1, copies: 3 });
+assert.equal(readSale({ price, assets: [asset(5), asset(6)] }, "fadedmonsuta").kind, "mixed");
+assert.equal(readSale({ price: { ...price, token_symbol: "USD" }, assets: [asset(5)] }, "fadedmonsuta").kind, "skip");
+console.log("price estimate tests passed");
