@@ -93,7 +93,7 @@ test("sign in, link a wallet, join the list, show on /traders, unlink, delete", 
 
   const r = await link(t, cookie, {}, { listed: true });
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.account, "marklarxnfts"); assert.equal(r.body.listed, true);
-  assert.deepEqual(r.body.wallets.map(w => [w.account, w.verified]), [["marklarxnfts", true]]);
+  assert.deepEqual(r.body.wallets.map(w => [w.account, w.verified, w.public]), [["marklarxnfts", true, true]]);
 
   const r2 = await link(t, cookie, { actor: "georgecarlin", useNonce: true });   // Cloud Wallet style (code as scope)
   assert.equal(r2.status, 200, JSON.stringify(r2.body)); assert.equal(r2.body.wallets.length, 2);
@@ -170,4 +170,42 @@ test("checking a proof needs well under Cloudflare's free-plan 10 ms of computin
   const ms = (u.user + u.system) / 1000 / N;
   console.log(`# computing time per proof check (without network): ${ms.toFixed(2)} ms`);
   assert.ok(ms < 6, "proof check took " + ms.toFixed(2) + " ms");
+});
+
+test("each wallet can be hidden from the trading list, and a removed wallet is remembered as blocked", async () => {
+  const t = setup(); const cookie = await signIn(t);
+  await link(t, cookie, {}, { listed: true });
+  await link(t, cookie, { actor: "georgecarlin", expiresIn: 70000 });
+  let v = await j(await t.call(req("/wallet/visibility", { method: "POST", cookie, body: { account: "georgecarlin", public: false } })));
+  assert.equal(v.status, 200);
+  assert.deepEqual(v.body.wallets.map(w => [w.account, w.public]), [["marklarxnfts", true], ["georgecarlin", false]]);
+  let list = await j(await t.call(req("/traders")));
+  assert.deepEqual(list.body.traders[0].wallets.map(w => w.account), ["marklarxnfts"], "hidden wallet must not be listed");
+
+  // linking the hidden wallet again keeps it hidden
+  await link(t, cookie, { actor: "georgecarlin", expiresIn: 80000 });
+  list = await j(await t.call(req("/traders")));
+  assert.deepEqual(list.body.traders[0].wallets.map(w => w.account), ["marklarxnfts"]);
+
+  // someone else's wallet can't be changed
+  const other = await signIn(t, "999999999999999999");
+  await j(await t.call(req("/wallet/visibility", { method: "POST", cookie: other, body: { account: "marklarxnfts", public: false } })));
+  list = await j(await t.call(req("/traders")));
+  assert.deepEqual(list.body.traders[0].wallets.map(w => w.account), ["marklarxnfts"]);
+
+  // removing a wallet records a block; linking it yourself again lifts the block
+  await t.call(req("/wallet/unlink", { method: "POST", cookie, body: { account: "georgecarlin" } }));
+  assert.equal((await t.env.DB.prepare("SELECT COUNT(*) AS n FROM wallet_blocks WHERE account = 'georgecarlin'").first()).n, 1);
+  await link(t, cookie, { actor: "georgecarlin", expiresIn: 90000 });
+  assert.equal((await t.env.DB.prepare("SELECT COUNT(*) AS n FROM wallet_blocks WHERE account = 'georgecarlin'").first()).n, 0);
+});
+
+test("an existing database from the first version gets the new column", async () => {
+  const t = setup();
+  // the first version's wallets table, without the "public" column
+  t.env.DB._sql.exec("CREATE TABLE wallets (account TEXT PRIMARY KEY, discord_id TEXT NOT NULL, source TEXT NOT NULL, verified_at INTEGER, created_at INTEGER NOT NULL)");
+  t.env.DB._sql.exec("INSERT INTO wallets VALUES ('marklarxnfts','123456789012345678','verified',1,1)");
+  const cookie = await signIn(t);
+  const me = await j(await t.call(req("/me", { cookie })));
+  assert.deepEqual(me.body.wallets.map(w => [w.account, w.public]), [["marklarxnfts", true]]);
 });

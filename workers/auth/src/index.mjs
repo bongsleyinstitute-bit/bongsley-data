@@ -32,6 +32,7 @@ export default {
       if (p === "/wallet/challenge" && m === "POST") return challenge(req, env);
       if (p === "/wallet/link" && m === "POST") return linkWallet(req, env);
       if (p === "/wallet/unlink" && m === "POST") return unlinkWallet(req, env);
+      if (p === "/wallet/visibility" && m === "POST") return setVisibility(req, env);
       if (p === "/listing" && m === "POST") return setListing(req, env);
       if (p === "/account/delete" && m === "POST") return deleteAccount(req, env);
       if (p === "/traders" && m === "GET") return traders(req, env);
@@ -52,13 +53,21 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS challenges (nonce TEXT PRIMARY KEY, discord_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS used_proofs (signature TEXT PRIMARY KEY, used_at INTEGER NOT NULL)`,
   // people who asked not to be listed by the bot (used from Stage 5 on)
-  `CREATE TABLE IF NOT EXISTS do_not_list (discord_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`
+  `CREATE TABLE IF NOT EXISTS do_not_list (discord_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '')`,
+  // wallets a person removed from their account: never add them back to that person automatically
+  `CREATE TABLE IF NOT EXISTS wallet_blocks (account TEXT NOT NULL, discord_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (account, discord_id))`
+];
+// columns added after the first version (adding one that already exists just fails quietly)
+const MIGRATIONS = [
+  `ALTER TABLE wallets ADD COLUMN public INTEGER NOT NULL DEFAULT 1`   // 1 = shown on the trading list (if the person is listed)
 ];
 const schemaReady = new WeakMap();
 function db(env) {
   let p = schemaReady.get(env.DB);
   if (!p) {
-    p = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { schemaReady.delete(env.DB); throw e; });
+    p = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)))
+      .then(async () => { for (const m of MIGRATIONS) { try { await env.DB.prepare(m).run(); } catch (e) { /* already there */ } } })
+      .catch(e => { schemaReady.delete(env.DB); throw e; });
     schemaReady.set(env.DB, p);
   }
   return p.then(() => env.DB);
@@ -112,10 +121,10 @@ const validAccount = a => typeof a === "string" && /^[a-z1-5.]{1,12}$/.test(a) &
 async function userState(env, id) {
   const D = await db(env);
   const u = await D.prepare("SELECT username, listed FROM users WHERE discord_id = ?").bind(id).first();
-  const w = await D.prepare("SELECT account, source, verified_at FROM wallets WHERE discord_id = ? ORDER BY created_at").bind(id).all();
+  const w = await D.prepare("SELECT account, source, verified_at, public FROM wallets WHERE discord_id = ? ORDER BY created_at").bind(id).all();
   return {
     listed: !!(u && u.listed),
-    wallets: (w.results || []).map(r => ({ account: r.account, verified: r.source === "verified", source: r.source, verifiedAt: r.verified_at || null }))
+    wallets: (w.results || []).map(r => ({ account: r.account, verified: r.source === "verified", source: r.source, verifiedAt: r.verified_at || null, public: r.public !== 0 }))
   };
 }
 
@@ -225,14 +234,17 @@ async function linkWallet(req, env) {
   if (count && count.n >= MAX_WALLETS) return json(req, { ok: false, error: `You can link up to ${MAX_WALLETS} wallets.` }, 400);
 
   const listed = typeof b.listed === "boolean" ? (b.listed ? 1 : 0) : null;
+  const pub = b.public === false ? 0 : 1;
   const steps = [
+    D.prepare("DELETE FROM wallet_blocks WHERE account = ? AND discord_id = ?").bind(r.account, g.s.id),
     D.prepare("INSERT INTO used_proofs (signature, used_at) VALUES (?, ?)").bind(sig, now),
     D.prepare("DELETE FROM used_proofs WHERE used_at < ?").bind(now - 7 * 86400000),
     D.prepare(`INSERT INTO users (discord_id, username, listed, created_at, updated_at) VALUES (?, ?, 0, ?, ?)
       ON CONFLICT (discord_id) DO UPDATE SET username = excluded.username, updated_at = excluded.updated_at`).bind(g.s.id, g.s.username || "", now, now),
     // a proven wallet moves to whoever proved it, replacing any earlier unproven link
-    D.prepare(`INSERT INTO wallets (account, discord_id, source, verified_at, created_at) VALUES (?, ?, 'verified', ?, ?)
-      ON CONFLICT (account) DO UPDATE SET discord_id = excluded.discord_id, source = 'verified', verified_at = excluded.verified_at`).bind(r.account, g.s.id, now, now)
+    D.prepare(`INSERT INTO wallets (account, discord_id, source, verified_at, created_at, public) VALUES (?, ?, 'verified', ?, ?, ?)
+      ON CONFLICT (account) DO UPDATE SET discord_id = excluded.discord_id, source = 'verified', verified_at = excluded.verified_at,
+        public = CASE WHEN wallets.discord_id = excluded.discord_id THEN wallets.public ELSE excluded.public END`).bind(r.account, g.s.id, now, now, pub)
   ];
   if (listed !== null) steps.push(D.prepare("UPDATE users SET listed = ?, updated_at = ? WHERE discord_id = ?").bind(listed, now, g.s.id));
   await D.batch(steps);
@@ -243,8 +255,21 @@ async function unlinkWallet(req, env) {
   const g = await guard(req, env); if (g.res) return g.res;
   const b = await body(req);
   if (!b || !validAccount(b.account)) return json(req, { ok: false, error: "Which wallet?" }, 400);
+  const D = await db(env), now = Date.now();
+  await D.batch([
+    D.prepare("DELETE FROM wallets WHERE account = ? AND discord_id = ?").bind(b.account, g.s.id),
+    D.prepare("INSERT OR IGNORE INTO wallet_blocks (account, discord_id, created_at) VALUES (?, ?, ?)").bind(b.account, g.s.id, now)
+  ]);
+  return json(req, { ok: true, ...(await userState(env, g.s.id)) });
+}
+
+// show or hide one linked wallet on the trading list (it stays linked either way)
+async function setVisibility(req, env) {
+  const g = await guard(req, env); if (g.res) return g.res;
+  const b = await body(req);
+  if (!b || !validAccount(b.account) || typeof b.public !== "boolean") return json(req, { ok: false, error: "Which wallet?" }, 400);
   const D = await db(env);
-  await D.prepare("DELETE FROM wallets WHERE account = ? AND discord_id = ?").bind(b.account, g.s.id).run();
+  await D.prepare("UPDATE wallets SET public = ? WHERE account = ? AND discord_id = ?").bind(b.public ? 1 : 0, b.account, g.s.id).run();
   return json(req, { ok: true, ...(await userState(env, g.s.id)) });
 }
 
@@ -266,7 +291,8 @@ async function deleteAccount(req, env) {
   await D.batch([
     D.prepare("DELETE FROM wallets WHERE discord_id = ?").bind(g.s.id),
     D.prepare("DELETE FROM users WHERE discord_id = ?").bind(g.s.id),
-    D.prepare("DELETE FROM challenges WHERE discord_id = ?").bind(g.s.id)
+    D.prepare("DELETE FROM challenges WHERE discord_id = ?").bind(g.s.id),
+    D.prepare("DELETE FROM wallet_blocks WHERE discord_id = ?").bind(g.s.id)
   ]);
   await env.SESSIONS.delete("user:" + g.s.id);
   await env.SESSIONS.delete("session:" + g.s.sid);
@@ -278,7 +304,7 @@ async function traders(req, env) {
   if (!allowedOrigin(req)) return text("Forbidden", 403);
   const D = await db(env);
   const rows = await D.prepare(`SELECT u.discord_id AS id, u.username AS name, w.account AS account, w.source AS source, w.verified_at AS at
-    FROM users u JOIN wallets w ON w.discord_id = u.discord_id WHERE u.listed = 1 ORDER BY u.username COLLATE NOCASE, w.account`).all();
+    FROM users u JOIN wallets w ON w.discord_id = u.discord_id WHERE u.listed = 1 AND w.public = 1 ORDER BY u.username COLLATE NOCASE, w.account`).all();
   const by = new Map();
   for (const r of rows.results || []) {
     if (!by.has(r.id)) by.set(r.id, { name: r.name, wallets: [] });
