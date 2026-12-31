@@ -46,9 +46,11 @@ export async function buildTransfer(env, info, { asset, to, memo }) {
   };
   const action = A.Action.from({ account: "atomicassets", name: "transfer", authorization: [{ actor: from, permission }],
     data: { from, to, asset_ids: [String(asset)], memo: String(memo || "").slice(0, 200) } }, A.ABI.from(ATOMIC_TRANSFER_ABI));
-  const tx = A.Transaction.from({ ...header, actions: [action] });
-  const signature = key.signDigest(tx.signingDigest(info.chain_id));
-  const signed = A.SignedTransaction.from({ ...tx, signatures: [signature] });
+  const plain = { ...header, context_free_actions: [], actions: [action], transaction_extensions: [] };
+  const signature = key.signDigest(A.Transaction.from(plain).signingDigest(info.chain_id));
+  const signed = A.SignedTransaction.from({ ...plain, signatures: [signature], context_free_data: [] });
+  // check before sending: the signature must belong to the prize key
+  if (!String(signature.recoverDigest(signed.signingDigest(info.chain_id))).includes(String(key.toPublic()).slice(-20))) throw new Error("signature check failed");
   return { packed: JSON.parse(JSON.stringify(A.PackedTransaction.fromSigned(signed))), id: String(signed.id), publicKey: String(key.toPublic()) };
 }
 
