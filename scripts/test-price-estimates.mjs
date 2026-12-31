@@ -44,4 +44,8 @@ const e4 = estimateFromSales([[Date.UTC(2025, 11, 30), 50, 1]], { now, usdAt: ()
 assert.equal(e4.typ, 150, "capped at 3x");
 const e5 = estimateFromSales([[Date.UTC(2025, 11, 30), 90, 1]], { now, usdAt: () => 0.001, usdNow: 0.01 });
 assert.equal(e5.typ, 30, "capped at 1/3");
+// rarely sold cards: older sales still shape the range
+const rareSales = [[now - 10 * DAY, 70, 1], [now - 300 * DAY, 40, 1], [now - 400 * DAY, 50, 1], [now - 500 * DAY, 60, 1], [now - 600 * DAY, 45, 1]];
+const er = estimateFromSales(rareSales, { now });
+assert.equal(er.conf, "r"); assert.ok(er.low < er.high, "rough cards get a real range: " + er.low + " - " + er.high);
 console.log("price estimate tests passed");

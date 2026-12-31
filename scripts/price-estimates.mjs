@@ -8,6 +8,7 @@
       That keeps old sales fair even though WAX's dollar value changed. The change is capped at 3x up or down:
       card prices in WAX don't follow WAX's dollar price fully, so a years-old sale can't balloon.
    3. Newer sales count more: a sale's weight halves every 90 days (a sale 90 days ago counts half, 180 days a quarter).
+      For cards that rarely sell (Rough), it halves every year instead, so one recent sale doesn't drown out the rest.
    4. Low, typical and high are the weighted 25th, 50th (median) and 75th percentiles, so one odd sale
       (a 1-WAX dump, or a wallet selling to itself) can't swing the estimate.
    5. Confidence counts the different days the card sold on (so one buyer sweeping 10 copies in a day counts once):
@@ -16,6 +17,7 @@
 
 export const DAY = 864e5;
 export const HALF_LIFE_DAYS = 90;
+export const RARE_HALF_LIFE_DAYS = 365;
 export const MAX_ADJUST = 3;
 
 /* usdDays: { "2026-12-30": 0.0123, ... }. Returns a function giving the WAX price in USD for a time,
@@ -79,8 +81,11 @@ export function estimateFromSales(sales, { now = Date.now(), usdAt = () => null,
       const f = Math.min(MAX_ADJUST, Math.max(1 / MAX_ADJUST, then / usdNow));
       v = wax * f; if (Math.abs(f - 1) > 0.001) adjusted++;
     }
-    items.push({ v, w: copies * Math.pow(0.5, age / HALF_LIFE_DAYS) });
+    items.push({ v, copies, age });
   }
+  const rare = days90.size < 10 && days180.size < 3;
+  const half = rare ? RARE_HALF_LIFE_DAYS : HALF_LIFE_DAYS;
+  for (const it of items) it.w = it.copies * Math.pow(0.5, it.age / half);
   const low = weightedPercentile(items, 0.25), typ = weightedPercentile(items, 0.5), high = weightedPercentile(items, 0.75);
   const n90 = days90.size, n180 = days180.size;            // different days with sales
   const conf = n90 >= 10 ? "g" : n180 >= 3 ? "f" : "r";
