@@ -9,12 +9,12 @@ routes = [ { pattern = "auth.bongsleyinstitute.com/*", zone_name = "bongsleyinst
 
 [[kv_namespaces]]
 binding = "SESSIONS"
-id = "KV_ID_HERE"
+id = "cc59b745a0054440ac374347be6a6310"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "bongsley"
-database_id = "D1_ID_HERE"
+database_id = "be922de8-5fd7-40fa-977b-8bc07cc59f81"
 
 [observability]
 enabled = true
