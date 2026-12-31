@@ -11,6 +11,8 @@ import { db } from "../../shared/schema.mjs";
 import { verifyRequest, jsonResponse, discord, budget, OutOfCalls, RateLimited } from "./discord.mjs";
 import { COMMANDS, handle } from "./commands.mjs";
 import { runAlerts } from "./alerts.mjs";
+import { runQuiz, quizNeedsCalls } from "./quiz/engine.mjs";
+import { runAwards } from "./quiz/awards.mjs";
 
 export default {
   async fetch(req, env, ctx) {
@@ -39,7 +41,7 @@ async function interactions(req, env) {
 
 /* Every minute: make sure Discord has the current command list, connect once (Discord asks new bots to),
    send waiting messages and check new listings. */
-export async function tick(env, now = Date.now()) {
+export async function tick(env, now = Date.now(), opts = {}) {
   if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_APP_ID) return { skipped: "no token yet" };
   const b = budget(44), D = await db(env);
   const st = {};
@@ -58,8 +60,20 @@ export async function tick(env, now = Date.now()) {
       if (out.identified === "ok") await D.prepare("INSERT INTO bot_state (k, v) VALUES ('identified', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v").bind(String(now)).run();
     }
   } catch (e) { if (!(e instanceof OutOfCalls || e instanceof RateLimited)) throw e; }
-  out.alerts = await runAlerts(env, b, now);
+  // the quiz needs calls at set seconds, so the listing alerts leave room for it this minute
+  const quizOn = await quizActive(D);
+  if (quizOn) { try { await runAwards(env, b, now); } catch (e) { console.log("awards failed", e && e.stack || e); } }
+  const need = quizOn ? await quizNeedsCalls(env, now) : 0;
+  const ab = { left: Math.max(0, b.left - need) }, before = ab.left;
+  out.alerts = await runAlerts(env, ab, now);
+  b.left -= before - ab.left;
+  if (quizOn) out.quiz = await runQuiz(env, b, opts.quiz || {});
   return out;
+}
+/* Is the quiz in use (any server set up, or an event planned)? Until then it does nothing at all. */
+async function quizActive(D) {
+  const r = await D.prepare("SELECT (SELECT COUNT(*) FROM quiz_servers) + (SELECT COUNT(*) FROM quiz_sessions WHERE status IN ('planned', 'running')) AS n").first();
+  return !!(r && r.n);
 }
 
 async function hash(s) {

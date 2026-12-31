@@ -2,7 +2,14 @@
   "name": "bongsley-bot",
   "private": true,
   "type": "module",
-  "description": "The Bongsley Institute's Discord bot (slash commands and listing alerts) on Cloudflare Workers",
-  "scripts": { "test": "node --experimental-sqlite --test test/*.test.mjs" },
-  "devDependencies": { "wrangler": "^4" }
+  "description": "The Bongsley Institute's Discord bot (slash commands, listing alerts, pop quiz) on Cloudflare Workers",
+  "scripts": {
+    "test": "node --experimental-sqlite --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  },
+  "dependencies": {
+    "@wharfkit/antelope": "4.0.2"
+  }
 }

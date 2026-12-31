@@ -64,3 +64,15 @@ export const jsonResponse = (obj, status = 200) => new Response(JSON.stringify(o
 export const button = (label, custom_id, style = 2) => ({ type: 2, style, label, custom_id });
 export const linkButton = (label, url) => ({ type: 2, style: 5, label, url });
 export const row = (...components) => ({ type: 1, components });
+
+/* A direct message to one person (Discord finds or opens the DM channel). Returns true if it was delivered. */
+export async function dm(env, b, userId, body) {
+  const ch = await discord(env, b, "/users/@me/channels", { method: "POST", body: { recipient_id: String(userId) } });
+  if (!ch.ok || !ch.data || !ch.data.id) return false;
+  const r = await discord(env, b, `/channels/${ch.data.id}/messages`, { method: "POST", body: { allowed_mentions: { parse: [] }, ...body } });
+  return r.ok;
+}
+/* When Discord received something, from its ID ("snowflake"). */
+export const snowflakeTime = id => { try { return Number((BigInt(id) >> 22n) + 1420070400000n); } catch (e) { return Date.now(); } };
+export const modal = (custom_id, title, inputs) => ({ type: 9, data: { custom_id, title: title.slice(0, 45), components: inputs.map(x => row({ type: 4, required: true, style: 1, ...x, label: x.label.slice(0, 45), placeholder: x.placeholder ? x.placeholder.slice(0, 100) : undefined })) } });
+export const modalValue = (i, id) => { for (const r of (i.data && i.data.components) || []) for (const c of r.components || []) if (c.custom_id === id) return String(c.value || ""); return ""; };

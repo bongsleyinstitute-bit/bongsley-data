@@ -9,7 +9,7 @@ export function fakeD1() {
     bind: (...a) => stmt(q, a),
     first: async () => { queries++; const r = sql.prepare(q).get(...args); return r === undefined ? null : { ...r }; },
     all: async () => { queries++; return { results: sql.prepare(q).all(...args).map(r => ({ ...r })) }; },
-    run: async () => { queries++; sql.prepare(q).run(...args); return { success: true }; }
+    run: async () => { queries++; const r = sql.prepare(q).run(...args); return { success: true, meta: { changes: Number(r.changes) } }; }
   });
   return {
     _sql: sql,
@@ -19,7 +19,7 @@ export function fakeD1() {
     batch: async list => {
       queries++;
       sql.exec("BEGIN");
-      try { const out = []; for (const s of list) { sql.prepare(s._q).run(...s._a); out.push({ success: true }); } sql.exec("COMMIT"); return out; }
+      try { const out = []; for (const s of list) { const r = sql.prepare(s._q).run(...s._a); out.push({ success: true, meta: { changes: Number(r.changes) } }); } sql.exec("COMMIT"); return out; }
       catch (e) { sql.exec("ROLLBACK"); throw e; }
     }
   };

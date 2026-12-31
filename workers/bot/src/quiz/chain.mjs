@@ -1,0 +1,55 @@
+/* Sending a prize NFT from the prize wallet. This is the only place the bot signs anything on WAX.
+
+   Safety: it can only ever send one NFT, from the prize wallet (PRIZE_ACCOUNT, default marklarprize), using a
+   limited key (PRIZE_PERMISSION, default "prize") that WAX itself only allows to transfer NFTs. The key is a
+   Cloudflare secret (PRIZE_KEY), added by the owner in Cloudflare and never written in code or chat. */
+const RPC = ["https://wax.greymass.com", "https://api.wax.alohaeos.com", "https://wax.eosphere.io", "https://wax.eu.eosamsterdam.net"];
+export const prizeAccount = env => env.PRIZE_ACCOUNT || "marklarprize";
+const validName = a => typeof a === "string" && /^[a-z1-5.]{1,12}$/.test(a) && !a.endsWith(".");
+
+const ATOMIC_TRANSFER_ABI = {
+  version: "eosio::abi/1.1",
+  structs: [{ name: "transfer", base: "", fields: [{ name: "from", type: "name" }, { name: "to", type: "name" }, { name: "asset_ids", type: "uint64[]" }, { name: "memo", type: "string" }] }],
+  actions: [{ name: "transfer", type: "transfer", ricardian_contract: "" }]
+};
+
+async function rpc(b, path, body, fetcher) {
+  let last = null;
+  for (const host of RPC) {
+    if (b.left <= 0) break;
+    b.left--;
+    try {
+      const r = await fetcher(host + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+      const j = await r.json().catch(() => null);
+      if (r.ok && j) return j;
+      last = j && j.error ? (j.error.details && j.error.details[0] && j.error.details[0].message) || j.error.what || j.message : "HTTP " + r.status;
+      if (r.status >= 400 && r.status < 500 && path.includes("push")) break;   // the chain refused it: trying another server won't help
+    } catch (e) { last = e.message; }
+  }
+  throw new Error(last || "no WAX server answered");
+}
+
+/* Builds and signs the transfer (no network). Returned as what push_transaction needs. */
+export async function buildTransfer(env, info, { asset, to, memo }) {
+  const A = await import("@wharfkit/antelope");
+  const from = prizeAccount(env), permission = env.PRIZE_PERMISSION || "prize";
+  if (!validName(to) || !/^\d{1,20}$/.test(String(asset))) throw new Error("bad prize transfer");
+  const key = A.PrivateKey.from(env.PRIZE_KEY);
+  const header = A.API.v1.GetInfoResponse.from(info).getTransactionHeader(120);
+  const action = A.Action.from({ account: "atomicassets", name: "transfer", authorization: [{ actor: from, permission }],
+    data: { from, to, asset_ids: [String(asset)], memo: String(memo || "").slice(0, 200) } }, A.ABI.from(ATOMIC_TRANSFER_ABI));
+  const tx = A.Transaction.from({ ...header, actions: [action] });
+  const signature = key.signDigest(tx.signingDigest(info.chain_id));
+  const signed = A.SignedTransaction.from({ ...tx, signatures: [signature] });
+  return { packed: JSON.parse(JSON.stringify(A.PackedTransaction.fromSigned(signed))), id: String(signed.id), publicKey: String(key.toPublic()) };
+}
+
+export async function sendNft(env, b, prize, fetcher = fetch) {
+  if (!env.PRIZE_KEY) return { ok: false, error: "The prize key isn't set up yet (PRIZE_KEY in Cloudflare)." };
+  try {
+    const info = await rpc(b, "/v1/chain/get_info", {}, fetcher);
+    const t = await buildTransfer(env, info, prize);
+    const res = await rpc(b, "/v1/chain/push_transaction", t.packed, fetcher);
+    return { ok: true, tx: res.transaction_id || t.id };
+  } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 300) }; }
+}

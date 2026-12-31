@@ -12,6 +12,7 @@
    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET. */
 import { verifyProof, ProofError } from "./verify.mjs";
 import { db } from "../../shared/schema.mjs";
+import { getBank, importBank, saveQuestion, setActive, deleteQuestions, isQuizAdmin } from "./quiz.mjs";
 import { getAlerts, addAlerts, changeAlerts, removeAlerts, pauseAlerts, saveAlertSettings, testAlert, deleteAlertData } from "./alerts.mjs";
 
 const SITES = ["https://bongsleyinstitute.com", "https://www.bongsleyinstitute.com"];
@@ -46,6 +47,11 @@ export default {
       if (p === "/alerts/pause" && m === "POST") return pauseAlerts(req, env, H);
       if (p === "/alerts/settings" && m === "POST") return saveAlertSettings(req, env, H);
       if (p === "/alerts/test" && m === "POST") return testAlert(req, env, H);
+      if (p === "/quiz/bank" && m === "GET") return getBank(req, env, H);
+      if (p === "/quiz/import" && m === "POST") return importBank(req, env, H);
+      if (p === "/quiz/save" && m === "POST") return saveQuestion(req, env, H);
+      if (p === "/quiz/active" && m === "POST") return setActive(req, env, H);
+      if (p === "/quiz/delete" && m === "POST") return deleteQuestions(req, env, H);
       return text("Not found", 404);
     } catch (e) {
       console.log("error", p, e && e.stack || e);
@@ -169,7 +175,8 @@ async function me(req, env) {
   const safety = await env.SESSIONS.get("user:" + s.id, "json");
   let st = { listed: false, wallets: [] };
   try { st = await userState(env, s.id); } catch (e) { console.log("me: db", e && e.message); }
-  return json(req, { user: { id: s.id, username: s.username }, safety: safety || null, ...st });
+  let quizAdmin = false; try { quizAdmin = await isQuizAdmin(env, s.id); } catch (e) {}
+  return json(req, { user: { id: s.id, username: s.username }, safety: safety || null, quizAdmin, ...st });
 }
 
 async function saveSafety(req, env) {
