@@ -7,7 +7,9 @@ name: Deploy workers
 # Deploying needs two repository secrets (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   a Cloudflare API token that can edit Workers (and D1)
 #   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account ID
-# Until those exist, this only runs the tests.
+#   PRIVATE_REPO_TOKEN     read-only token for the private repository bongsley-private (the bot's private prize checks).
+#                          If it expires, this workflow stops with a message: make a new one the same way.
+# Until the Cloudflare ones exist, this only runs the tests.
 on:
   push:
     branches: [main]
@@ -63,6 +65,26 @@ jobs:
         working-directory: workers/bot
     steps:
       - uses: actions/checkout@v4
+      # Some of the bot's prize checks are kept in the private repository bongsley-private (read with the
+      # PRIVATE_REPO_TOKEN secret, a read-only token). They replace the public placeholder before testing and deploying.
+      - name: Check the private repository's token is set up
+        env:
+          T: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then echo "::error::Add the PRIVATE_REPO_TOKEN secret (a read-only token for bongsley-private) before the bot can be deployed."; exit 1; fi
+      - name: Get the private prize checks
+        uses: actions/checkout@v4
+        with:
+          repository: bongsleyinstitute-bit/bongsley-private
+          token: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          path: private
+          persist-credentials: false
+      - name: Put them in place
+        run: |
+          cp ../../private/bot/flags-extra.mjs src/quiz/flags-extra.mjs
+          cp ../../private/bot/flags-extra.test.mjs test/flags-extra.test.mjs
+          grep -q "INSTALLED = true" src/quiz/flags-extra.mjs || { echo "The private prize checks are missing"; exit 1; }
+          rm -rf ../../private
       - uses: actions/setup-node@v4
         with:
           node-version: 22

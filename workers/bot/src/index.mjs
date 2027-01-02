@@ -17,7 +17,7 @@ import { runAwards } from "./quiz/awards.mjs";
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (url.pathname === "/interactions" && req.method === "POST") return interactions(req, env);
+    if (url.pathname === "/interactions" && req.method === "POST") return interactions(req, env, ctx);
     if (url.pathname === "/" && req.method === "GET") return new Response("The Bongsley Institute's Discord bot. Tools: https://bongsleyinstitute.com", { headers: { "content-type": "text/plain; charset=utf-8" } });
     return new Response("Not found", { status: 404 });
   },
@@ -26,13 +26,13 @@ export default {
   }
 };
 
-async function interactions(req, env) {
+async function interactions(req, env, ctx) {
   let body = null;
   try { body = await verifyRequest(req, env.DISCORD_PUBLIC_KEY); } catch (e) { console.log("verify", e.message); }
   if (body === null) return new Response("Bad signature", { status: 401 });
   let i; try { i = JSON.parse(body); } catch (e) { return new Response("Bad request", { status: 400 }); }
   if (i.type === 1) return jsonResponse({ type: 1 });          // Discord checking the bot is here
-  try { return jsonResponse(await handle(i, env)); }
+  try { return jsonResponse(await handle(i, env, { waitUntil: p => ctx && ctx.waitUntil(p) })); }
   catch (e) {
     console.log("command failed", e && e.stack || e);
     return jsonResponse({ type: 4, data: { content: "Something went wrong on my side. Please try again in a minute.", flags: 64 } });
@@ -70,9 +70,9 @@ export async function tick(env, now = Date.now(), opts = {}) {
   if (quizOn) out.quiz = await runQuiz(env, b, opts.quiz || {});
   return out;
 }
-/* Is the quiz in use (any server set up, or an event planned)? Until then it does nothing at all. */
+/* Is the quiz in use (any server set up, an event planned, or any games played)? Until then it does nothing at all. */
 async function quizActive(D) {
-  const r = await D.prepare("SELECT (SELECT COUNT(*) FROM quiz_servers) + (SELECT COUNT(*) FROM quiz_sessions WHERE status IN ('planned', 'running')) AS n").first();
+  const r = await D.prepare("SELECT (SELECT COUNT(*) FROM quiz_servers) + (SELECT COUNT(*) FROM quiz_sessions WHERE status IN ('planned', 'running')) + (SELECT COUNT(*) FROM (SELECT 1 FROM quiz_runs LIMIT 1)) AS n").first();
   return !!(r && r.n);
 }
 

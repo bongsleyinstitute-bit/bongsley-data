@@ -1,8 +1,9 @@
 // Sends Bongsley quiz prizes that the Discord bot marked "ready" (run by .github/workflows/send-prizes.yml).
 // Signing a WAX transaction takes too long for the bot's free Cloudflare plan, so it happens here instead.
 // Needs repository secrets: PRIZE_KEY (the prize wallet's limited "prize" key), CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
-// It can only send one NFT per prize, from the prize wallet, to the wallet the bot recorded for the winner.
-import { sendNft, prizeAccount } from "../workers/bot/src/quiz/chain.mjs";
+// It only sends what the bot recorded for each prize (NFTs: "id,id,..."; THC: "THC:1500"), from the prize wallet,
+// to the wallet the bot recorded for the winner.
+import { sendNft, prizeAccount, thcQuantity } from "../workers/bot/src/quiz/chain.mjs";
 
 const DB_ID = "be922de8-5fd7-40fa-977b-8bc07cc59f81";     // the "bongsley" database (not a secret)
 const { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PRIZE_KEY } = process.env;
@@ -30,12 +31,23 @@ for (const p of ready) {
   // claim it, so two runs can't both send it
   const claim = await sql("UPDATE quiz_awards SET status = 'sending', updated_at = ? WHERE award = ? AND status = 'ready'", [Date.now(), p.award]);
   if (!claim.meta || !claim.meta.changes) continue;
-  const who = await owner(p.prize_asset);
-  if (who && who !== prizeAccount(env)) {
-    await sql("UPDATE quiz_awards SET status = 'send_failed', tx = ?, updated_at = ? WHERE award = ?", [`the NFT is no longer in ${prizeAccount(env)} (owner: ${who})`, Date.now(), p.award]);
-    console.log(p.award, "skipped: the NFT has moved to", who); continue;
+  let what;
+  try {
+  if (/^THC:\d+(\.\d+)?$/.test(p.prize_asset)) what = { quantity: await thcQuantity({ left: 4 }, p.prize_asset.slice(4)) };
+  else {
+    const ids = p.prize_asset.split(",").filter(x => /^\d+$/.test(x)), moved = [];
+    for (const id of ids) { const who = await owner(id); if (who && who !== prizeAccount(env)) moved.push(`${id} (now owned by ${who})`); }
+    if (!ids.length || moved.length) {
+      await sql("UPDATE quiz_awards SET status = 'send_failed', tx = ?, updated_at = ? WHERE award = ?", [ids.length ? `not in ${prizeAccount(env)} any more: ${moved.join(", ")}` : "no NFTs recorded", Date.now(), p.award]);
+      console.log(p.award, "skipped:", moved.join(", ") || "no NFTs"); continue;
+    }
+    what = { assets: ids };
   }
-  const r = await sendNft(env, { left: 20 }, { asset: p.prize_asset, to: p.prize_wallet, memo: "Bongsley quiz prize" });
+  } catch (e) {
+    await sql("UPDATE quiz_awards SET status = 'ready', updated_at = ? WHERE award = ?", [Date.now(), p.award]);
+    console.log(p.award, "couldn't check the chain, will try again:", e.message); continue;
+  }
+  const r = await sendNft(env, { left: 20 }, { ...what, to: p.prize_wallet, memo: "Bongsley quiz prize" });
   if (r.ok) {
     await sql("UPDATE quiz_awards SET status = 'sent_new', tx = ?, updated_at = ? WHERE award = ?", [r.tx, Date.now(), p.award]);
     console.log(p.award, "sent", p.prize_name, "to", p.prize_wallet, r.tx);

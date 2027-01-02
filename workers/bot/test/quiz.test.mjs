@@ -1,13 +1,17 @@
-/* Tests for the pop quiz: timing, answering, scoring, the weekly results (roles, nickname, prize) and events. */
+/* Tests for the pop quiz: solo games (/popquiz), scoring, the weekly results (roles, nickname, prizes, THC drawings,
+   the checks before prizes), server quiz events (/quizevent) and the prize transfer. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fakeD1 } from "../../shared/fake-d1.mjs";
 import { db } from "../../shared/schema.mjs";
 import { parseBank } from "../../shared/quizbank.mjs";
 import { handle } from "../src/commands.mjs";
-import { runQuiz, nextSessionTime, DEFAULTS, score, saveSettings, getSettings } from "../src/quiz/engine.mjs";
-import { runAwards, standings, pickDunce, DUNCE_NICK } from "../src/quiz/awards.mjs";
-import { week } from "../src/quiz/time.mjs";
+import { runQuiz } from "../src/quiz/engine.mjs";
+import { DEFAULTS, saveSettings, windowAt } from "../src/quiz/settings.mjs";
+import { split } from "../src/quiz/pick.mjs";
+import { scoreSolo, scoreLive } from "../src/quiz/score.mjs";
+import { runAwards, standings, pickDunce, pickWinner, DUNCE_NICK } from "../src/quiz/awards.mjs";
+import { week, dayKey } from "../src/quiz/time.mjs";
 import { CARDS_URL, _resetCards } from "../src/cards.mjs";
 import { buildTransfer } from "../src/quiz/chain.mjs";
 
@@ -18,19 +22,23 @@ let clock = 0;
 const now = () => clock, sleep = async ms => { clock += Math.max(0, ms); };
 
 /* ---------- fake Discord and WAX ---------- */
-let posts = [], edits = [], dms = [], roleAdds = [], nicks = [], created = [], calls = [];
+let posts = [], edits = [], hooks = [], roleAdds = [], nicks = [], created = [], calls = [];
 const members = { "777": { [ME]: { nick: null }, [YOU]: { nick: "Youngster" }, [THEM]: { nick: "Them" } }, "888": { [ME]: { nick: "MeToo" }, [THEM]: { nick: null } } };
-const ASSETS = [{ asset_id: "1099511627776", name: "Gilded Bilbo", collection: { collection_name: "fadedmonsuta" } }, { asset_id: "1099511627777", name: "Neon Zong", collection: { collection_name: "fadedmonsuta" } }];
-const CARDS = { v: 1, asOf: 0, cards: { "100": ["I Gotta Rock", "Collab Promos", "Rock", 4, 4.2, 5, "g", 400, 80, 900, "", 0, 0], "200": ["Marble Slab", "Collab Promos", "Marble", 14, 16, 20, "f", 5, 3, 12, "", 0, 0] } };
+const ASSETS = ["1099511627776", "1099511627777", "1099511627778", "1099511627779"].map((id, n) => ({ asset_id: id, name: ["Gilded Bilbo", "Neon Zong", "Rock", "Slab"][n], template: { template_id: String(500 + n) }, collection: { collection_name: "fadedmonsuta" } }));
+const CARDS = { v: 1, asOf: 0, cards: {
+  "100": ["I Gotta Rock", "Collab Promos", "Rock", 4, 4.2, 5, "g", 400, 80, 900, "", 0, 0], "200": ["Marble Slab", "Collab Promos", "Marble", 14, 16, 20, "f", 5, 3, 12, "", 0, 0],
+  "300": ["Shiny Thing", "Series 1", "Rare", 90, 100, 120, "g", 20, 9, 40, "", 0, 0], "400": ["Rough One", "Series 1", "Rare", 1, 2, 3, "r", 1, 1, 1, "", 0, 0] } };
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const m = init.method || "GET", body = init.body ? JSON.parse(init.body) : null; calls.push(m + " " + url);
   if (url === CARDS_URL) return json(CARDS);
   if (url.includes("/atomicassets/v1/assets?owner=marklarprize")) return json({ success: true, data: ASSETS });
   if (url.endsWith("/v1/chain/get_account")) return body.account_name === "nosuchwallet" ? json({ error: { what: "unknown key" } }, 500) : json({ account_name: body.account_name });
+  if (url.endsWith("/v1/chain/get_currency_balance")) return json(["4200.0000 THC"]);
   if (!url.startsWith("https://discord.com/api/v10/")) throw new Error("unexpected fetch " + url);
   const p = url.slice("https://discord.com/api/v10".length);
   let x;
+  if ((x = p.match(/^\/webhooks\/999\/([^/]+)\/messages\/@original$/)) && m === "PATCH") { hooks.push({ token: x[1], ...body }); return json({ id: "m" }); }
   if (p === "/guilds/777" && m === "GET") return json({ id: "777", owner_id: ADMIN });
   if ((x = p.match(/^\/channels\/([^/]+)\/messages$/)) && m === "POST") { posts.push({ ch: x[1], ...body }); return json({ id: "msg" + posts.length }); }
   if ((x = p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/)) && m === "PATCH") { edits.push({ ch: x[1], id: x[2], ...body }); return json({ id: x[2] }); }
@@ -43,7 +51,7 @@ globalThis.fetch = async (url, init = {}) => {
   if ((x = p.match(/^\/guilds\/(\d+)\/members\/(\d+)\/roles\/(.+)$/)) && m === "PUT") { roleAdds.push({ g: x[1], u: x[2], r: x[3] }); return new Response(null, { status: 204 }); }
   return json({ message: "unknown " + m + " " + p }, 404);
 };
-function reset() { posts = []; edits = []; dms = []; roleAdds = []; nicks = []; created = []; calls = []; _resetCards(); }
+function reset() { posts = []; edits = []; hooks = []; roleAdds = []; nicks = []; created = []; calls = []; _resetCards(); }
 const BANK = `Question: What does THC stand for?
 Answer: Tetra Hydrinium Credits | Tetra Hydrinium
 Source: Hemp Paper
@@ -55,121 +63,269 @@ Item: Plant
 Item: Battle
 Item: Resolution
 Item: End
+Source: Hemp Paper
 
-Question: Who are the current Deans of The Bongsley Institute?
-Type: deans
-Roles: admin | Meditating Monsuta`;
+Question: What is the playing field called?
+Answer: Smoke Ring
+Source: Hemp Paper
+
+Question: What does the Claim Center do?
+Type: choice
+Answer: Claims pack results, refunds and marketplace money
+Wrong: Finds the Discord name behind a wallet
+Wrong: Plans flats
+Source: The Bongsley Institute
+
+Question: The Bongsley Institute was founded to promote Faded Monsuta.
+Type: choice
+Answer: True
+Wrong: False
+Source: The Bongsley Institute`;
 async function setup(e, { questions = BANK, servers = [["777", "quiz1", 1, 1], ["888", "quiz2", 1, 1]], settings = {} } = {}) {
   const D = await db(e);
   for (const [g, c, nick, roles] of servers) await D.prepare("INSERT INTO quiz_servers (guild_id, channel_id, global, nick, roles, updated_at) VALUES (?, ?, 1, ?, ?, 0)").bind(g, c, nick, roles).run();
   for (const q of parseBank(questions).questions) await D.prepare("INSERT INTO quiz_questions (scope, kind, question, answers, source, seconds, created_at) VALUES ('bongsley', ?, ?, ?, ?, ?, 0)").bind(q.kind, q.question, JSON.stringify(q.answers), q.source, q.seconds).run();
-  await saveSettings(D, { ...DEFAULTS, priceShare: 0, ...settings });
+  await saveSettings(D, { ...DEFAULTS, ...settings });
   await D.prepare("INSERT INTO bot_state (k, v) VALUES ('admin_id', ?)").bind(ADMIN).run();
   return D;
 }
-const member = (id, name, guild = "777") => ({ guild_id: guild, channel_id: "quiz1", member: { nick: name, user: { id, username: name.toLowerCase() } } });
-async function answer(e, roundId, who, name, text, at, guild = "777") {
-  const btn = await handle({ type: 3, id: flake(at), data: { custom_id: "qa:" + roundId }, ...member(who, name, guild) }, e);
-  if (btn.type !== 9) return btn;
-  return handle({ type: 5, id: flake(at + 2000), data: { custom_id: "qm:" + roundId, components: [{ type: 1, components: [{ type: 4, custom_id: "a", value: text }] }] }, ...member(who, name, guild) }, e);
+const who = (id, name, guild = "777", extra = {}) => ({ guild_id: guild, channel_id: "quiz1", member: { nick: name, user: { id, username: name.toLowerCase() }, joined_at: "2026-06-01T00:00:00Z", ...extra } });
+let tok = 0;
+const click = (e, id, at, u = ME, deps = {}) => handle({ type: 3, id: flake(at), token: "t" + (++tok), data: { custom_id: id }, ...who(u, u === ME ? "Marklar" : "Youngster") }, e, deps);
+const submit = (e, id, text, at, u = ME, deps = {}) => handle({ type: 5, id: flake(at), token: "t" + (++tok), data: { custom_id: id, components: [{ type: 1, components: [{ type: 4, custom_id: "a", value: text }] }] }, ...who(u, u === ME ? "Marklar" : "Youngster") }, e, deps);
+const slash = (e, name, at, u = ME, options = [], guild = "777", extra = {}) => handle({ type: 2, id: flake(at), token: "t" + (++tok), data: { name, options }, ...who(u, u === ME ? "Marklar" : "Youngster", guild, extra) }, e);
+const GOOD = { "What does THC stand for?": "tetra hydrinium credits", "Name the five phases of a turn.": "draw, plant, battle, resolution and end", "What is the playing field called?": "the smoke ring" };
+/* answer the game's current question correctly (or with `text`) */
+async function answerCurrent(e, D, runId, at, { text, deps = {}, u = ME } = {}) {
+  const run = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(runId).first();
+  const q = await D.prepare("SELECT * FROM quiz_run_q WHERE run_id = ? AND pos = ?").bind(runId, run.pos).first();
+  if (q.kind === "choice") {
+    const choices = JSON.parse(q.choices), right = JSON.parse(q.spec).ok[0];
+    const n = text ? choices.findIndex(c => c !== right) : choices.indexOf(right);
+    return { q, r: await click(e, `qo:${runId}:${run.pos}:${n}`, at, u, deps) };
+  }
+  const box = await click(e, `qx:${runId}:${run.pos}`, at - 1500, u);
+  assert.equal(box.type, 9, "the answer box opens");
+  const answer = text || (q.kind === "price" ? String(JSON.parse(q.spec).value) : GOOD[q.question]);
+  return { q, r: await submit(e, `qxm:${runId}:${run.pos}`, answer, at, u, deps) };
 }
 
-test("sessions start every 6 hours from midnight Eastern", () => {
-  const t = nextSessionTime(DEFAULTS, Date.UTC(2026, 11, 31, 12, 0));       // 7 AM Eastern
-  assert.equal(new Date(t).toISOString(), "2026-12-31T17:00:00.000Z");      // 12 PM Eastern
-  assert.equal(new Date(nextSessionTime(DEFAULTS, t)).toISOString(), "2026-12-31T23:00:00.000Z");
-  assert.equal(new Date(nextSessionTime({ ...DEFAULTS, every: 6, firstHour: 2 }, t)).toISOString(), "2026-12-31T19:00:00.000Z");   // 2 PM
+/* ---------- small pieces ---------- */
+test("play windows: every 6 hours from midnight Eastern, daylight saving included", () => {
+  const w = windowAt(DEFAULTS, Date.UTC(2026, 11, 31, 12, 0));       // 7 AM Eastern
+  assert.equal(new Date(w.start).toISOString(), "2026-12-31T11:00:00.000Z");   // 6 AM
+  assert.equal(new Date(w.end).toISOString(), "2026-12-31T17:00:00.000Z");     // 12 PM
+  const late = windowAt(DEFAULTS, Date.UTC(2027, 0, 1, 4, 30));       // 11:30 PM Eastern on Dec 31
+  assert.equal(new Date(late.start).toISOString(), "2026-12-31T23:00:00.000Z"); assert.equal(new Date(late.end).toISOString(), "2027-01-01T05:00:00.000Z");
+  const summer = windowAt(DEFAULTS, Date.UTC(2027, 6, 4, 13, 0));     // 9 AM EDT
+  assert.equal(new Date(summer.start).toISOString(), "2027-07-04T10:00:00.000Z");
 });
-
-test("a session: questions to the second, private answers, reveal with points, 20-second pause", async () => {
-  reset(); const e = env(), D = await setup(e, { settings: { count: 2 } });
-  const start = Date.UTC(2026, 11, 31, 17, 0, 0);
-  clock = start - 60000; await runQuiz(e, { left: 44 }, { now, sleep });        // plans the session
-  assert.equal(posts.length, 0);
-  clock = start - 3000; const r1 = await runQuiz(e, { left: 44 }, { now, sleep });
-  assert.equal(r1.opened, 1); assert.equal(posts.length, 2, "posted in both servers");
-  assert.equal(clock, start, "posted at the exact second");
-  const q1 = await D.prepare("SELECT * FROM quiz_rounds ORDER BY pos LIMIT 1").first();
-  assert.equal(q1.closes_at - q1.opens_at, 90000);
-  assert.match(posts[0].embeds[0].description, /Answers close <t:\d+:R>/);
-  assert.equal(posts[0].components[0].components[0].custom_id, "qa:" + q1.id);
-  // answers
-  const kind = q1.kind;
-  const good = kind === "list" ? "draw plant battle resolution end" : kind === "deans" ? "blue, tigre" : "tetra hydrinium credits";
-  const a1 = await answer(e, q1.id, ME, "Marklar", good, start + 5000);
-  assert.equal(a1.data.flags, 64); assert.match(a1.data.content, /Got it/);
-  assert.match((await answer(e, q1.id, ME, "Marklar", "again", start + 6000)).data.content, /already answered/);
-  await answer(e, q1.id, YOU, "Youngster", good, start + 8000);
-  await answer(e, q1.id, THEM, "Them", "no idea", start + 9000, "888");
-  assert.match((await answer(e, q1.id, "4444", "Late", good, start + 95000)).data.content, /Time's up/);
-  // the next run reveals at 90 s and asks question 2 at 110 s
-  clock = start + 60000; const r2 = await runQuiz(e, { left: 44 }, { now, sleep });
-  assert.equal(r2.revealed, 1); assert.equal(r2.opened, 1); assert.equal(clock, start + 110000);
-  assert.equal(edits.length, 2, "both servers' questions edited into the answer");
-  const pts = Object.fromEntries(((await D.prepare("SELECT discord_id, points FROM quiz_answers WHERE round_id = ?").bind(q1.id).all()).results).map(r => [r.discord_id, r.points]));
-  if (kind === "text") { assert.deepEqual(pts, { [ME]: 2, [YOU]: 1, [THEM]: 0 }); assert.match(JSON.stringify(edits[0].embeds[0].fields), /First right answer.*Marklar \(\+2\)/); }
-  if (kind === "list") assert.deepEqual(pts, { [ME]: 6, [YOU]: 6, [THEM]: 0 });
-  if (kind === "deans") assert.deepEqual(pts, { [ME]: 3, [YOU]: 3, [THEM]: 0 });
-  assert.equal(edits[0].components[0].components[0].label, "Report this question");
-  // leaderboard
-  const lb = await handle({ type: 2, data: { name: "leaderboard", options: [] }, member: { user: { id: THEM } } }, e);
-  assert.match(lb.data.embeds[0].description, /Marklar: \*\*\d+\*\*/);
+test("a game's mix: 3 price, 2 Hemp Paper, 1 Bongsley per 6", () => {
+  assert.deepEqual(split(DEFAULTS.mix, 6), { price: 3, hemp: 2, bongsley: 1 });
+  assert.deepEqual(split(DEFAULTS.mix, 12), { price: 6, hemp: 4, bongsley: 2 });
+  const five = split(DEFAULTS.mix, 5); assert.equal(five.price + five.hemp + five.bongsley, 5);
+  assert.deepEqual(split({ price: 0, hemp: 1, bongsley: 0 }, 4), { hemp: 4 });
 });
-
-test("scoring: first right +2, others +1; lists 1 each +1 for all; price top 3 get 3, 2, 1", () => {
+test("solo scoring: right 2, multiple choice 1, lists per item, price by closeness", () => {
+  assert.equal(scoreSolo("text", { ok: ["healers"], no: ["tank"] }, "Healers!").points, 2);
+  assert.equal(scoreSolo("text", { ok: ["healers"], no: ["tank"] }, "tanks or healers").points, 0);
+  assert.equal(scoreSolo("choice", { ok: ["Plans flats"], wrong: ["x"] }, "Plans flats").points, 1);
+  assert.equal(scoreSolo("choice", { ok: ["Plans flats"], wrong: ["x"] }, "x").points, 0);
+  assert.deepEqual(scoreSolo("list", { items: [["draw"], ["plant"], ["battle"]] }, "plant draw battle").points, 4);
+  assert.equal(scoreSolo("list", { items: [["draw"], ["plant"], ["battle"]] }, "draw").points, 1);
+  assert.deepEqual([100, 109, 91, 124, 76, 150, 50, 151, 0].map(g => scoreSolo("price", { value: 100 }, String(g)).points), [3, 3, 3, 2, 2, 1, 1, 0, 0]);
+  assert.equal(scoreSolo("price", { value: 100 }, "about 1.2k").points, 0);
+  assert.equal(scoreSolo("price", { value: 100 }, "no idea").points, 0);
+});
+test("event scoring: first right +2, others +1; multiple choice the same; price top 3 get 3, 2, 1", () => {
   const ans = (id, a, at) => ({ discord_id: id, name: id, answer: a, at });
-  const t = score("text", { ok: ["healers"], no: ["tank"] }, [ans("b", "Healers", 2), ans("a", "healer? no, healers", 1), ans("c", "tanks or healers", 3)]);
+  const t = scoreLive("text", { ok: ["healers"], no: ["tank"] }, [ans("b", "Healers", 2), ans("a", "healer? no, healers", 1), ans("c", "tanks or healers", 3)]);
   assert.deepEqual(t.answers.map(x => [x.discord_id, x.points]), [["a", 2], ["b", 1], ["c", 0]]);
-  const l = score("list", { items: [["draw"], ["plant"], ["battle"]] }, [ans("a", "draw, battle", 1), ans("b", "Plant draw BATTLE", 2)]);
-  assert.deepEqual(l.answers.map(x => x.points), [2, 4]);
-  const p = score("price", { value: 16 }, [ans("a", "15", 1), ans("b", "about 16.5 wax", 2), ans("c", "20", 3), ans("d", "16.5", 4), ans("e", "lots", 5)]);
-  assert.deepEqual(Object.fromEntries(p.answers.map(x => [x.discord_id, x.points])), { a: 1, b: 3, c: 0, d: 2, e: 0 }, "16.5 is 0.5 away (the earlier guess wins the tie), 15 is 1 away");
-  const p2 = score("price", { value: 16 }, [ans("a", "15", 1), ans("b", "16.5", 2), ans("d", "17", 4)]);
-  assert.deepEqual(p2.answers.map(x => x.points), [2, 3, 1]);
-  assert.equal(p2.answers.find(x => x.discord_id === "a").right, 1);
+  const c = scoreLive("choice", { ok: ["Plans flats"] }, [ans("a", "Finds wallets", 1), ans("b", "Plans flats", 2), ans("c", "Plans flats", 3)]);
+  assert.deepEqual(c.answers.map(x => x.points), [0, 2, 1]);
+  const p = scoreLive("price", { value: 16 }, [ans("a", "15", 1), ans("b", "about 16.5 wax", 2), ans("c", "20", 3), ans("d", "16.5", 4), ans("e", "lots", 5)]);
+  assert.deepEqual(Object.fromEntries(p.answers.map(x => [x.discord_id, x.points])), { a: 1, b: 3, c: 0, d: 2, e: 0 });
+});
+test("the winner (fastest time breaks a tie, then random) and the Dunce (lowest accuracy, 2+ games)", () => {
+  const rows = [{ id: "w", pts: 9, time: 100 }, { id: "x", pts: 9, time: 90 }];
+  rows.sort((a, b) => b.pts - a.pts || a.time - b.time);
+  assert.equal(pickWinner(rows).winner.id, "x"); assert.equal(pickWinner(rows).tied.length, 0);
+  const tie = pickWinner([{ id: "a", pts: 5, time: 10 }, { id: "b", pts: 5, time: 10 }, { id: "c", pts: 1, time: 1 }]);
+  assert.ok(["a", "b"].includes(tie.winner.id)); assert.equal(tie.tied.length, 2);
+  assert.equal(pickWinner([{ id: "a", pts: 0, time: 1 }]).winner, null);
+  const d = [{ id: "w", rights: 2, asked: 30, wrongs: 28 }, { id: "x", rights: 6, asked: 12, wrongs: 6 }, { id: "y", rights: 1, asked: 6, wrongs: 5 }, { id: "z", rights: 10, asked: 40, wrongs: 30 }];
+  assert.equal(pickDunce(d, "w").id, "z", "the winner is never the Dunce; under 12 questions doesn't count");
 });
 
-test("the Dunce: most wrong answers (never the winner), ties by lowest accuracy", () => {
-  const rows = [{ id: "w", pts: 9, rights: 5, wrongs: 6, n: 11 }, { id: "x", pts: 2, rights: 2, wrongs: 4, n: 6 }, { id: "y", pts: 1, rights: 0, wrongs: 4, n: 4 }];
-  assert.equal(pickDunce(rows, "w").id, "y");
-});
-
-test("week end: results in every server, roles and the Dunce nickname, prize handed over", async () => {
+/* ---------- a solo game ---------- */
+test("/popquiz: a private game of 6 picked for you, 45 seconds each, the next question by itself, time's up, share", async () => {
   reset(); const e = env(), D = await setup(e);
-  const thisWeek = week(Date.UTC(2027, 0, 7, 6, 0)), last = week(thisWeek.start - 1000);
-  // last week's answers: ME wins, THEM is the Dunce, YOU in between
-  await D.prepare("INSERT INTO quiz_sessions (id, scope, kind, servers, count, seconds, gap, starts_at, status, created_at) VALUES (1, 'bongsley', 'scheduled', '\"global\"', 3, 90, 20, ?, 'done', 0)").bind(last.start + 3600e3).run();
-  for (const [id, kind] of [[1, "text"], [2, "text"], [3, "price"]]) await D.prepare("INSERT INTO quiz_rounds (id, session_id, pos, scope, kind, question, opens_at, closes_at, opened, revealed, week) VALUES (?, 1, ?, 'bongsley', ?, 'q', 0, 0, 1, 1, ?)").bind(id, id - 1, kind, last.key).run();
-  const add = (r, u, name, p, right) => D.prepare("INSERT INTO quiz_answers (round_id, discord_id, name, answer, at, points, right) VALUES (?, ?, ?, 'x', 0, ?, ?)").bind(r, u, name, p, right).run();
-  await add(1, ME, "Marklar", 2, 1); await add(2, ME, "Marklar", 2, 1); await add(3, ME, "Marklar", 3, 1);
-  await add(1, YOU, "Youngster", 1, 1); await add(2, YOU, "Youngster", 0, 0);
-  await add(1, THEM, "Them", 0, 0); await add(2, THEM, "Them", 0, 0); await add(3, THEM, "Them", 0, null);
-  await D.prepare("INSERT INTO quiz_awards (award, prize_asset, prize_name, status) VALUES (?, '1099511627777', 'Neon Zong', 'picked')").bind("week:" + last.key).run();
-  await D.prepare("INSERT INTO quiz_players (discord_id, prize_wallet, updated_at) VALUES (?, 'marklarxnfts', 0)").bind(ME).run();
-  await runAwards(e, { left: 44 }, thisWeek.start + 600000);
+  const t0 = Date.UTC(2027, 0, 8, 17, 30);      // Friday 12:30 PM Eastern
+  let r = await slash(e, "popquiz", t0);
+  assert.equal(r.data.flags, 64, "only the player sees it");
+  assert.match(r.data.embeds[0].description, /6 questions · 45 seconds each/);
+  assert.equal(r.data.components[0].components[0].custom_id, "qs:go");
+  // start
+  r = await click(e, "qs:go", t0 + 2000);
+  assert.equal(r.type, 7, "the same private message turns into question 1");
+  const run = await D.prepare("SELECT * FROM quiz_runs").first();
+  assert.equal(run.count, 6); assert.equal(run.seconds, 45); assert.equal(run.pause, 15); assert.equal(run.state, "asking");
+  assert.equal(run.win_start, Date.UTC(2027, 0, 8, 17, 0)); assert.equal(run.week, week(t0).key); assert.equal(run.day, "2027-01-08");
+  const qs = (await D.prepare("SELECT * FROM quiz_run_q WHERE run_id = ? ORDER BY pos").bind(run.id).all()).results;
+  const topics = qs.reduce((o, q) => (o[q.topic] = (o[q.topic] || 0) + 1, o), {});
+  assert.deepEqual(topics, { price: 3, hemp: 2, bongsley: 1 });
+  assert.ok(qs.filter(q => q.kind === "price").every(q => [100, 200, 300].includes(q.card_id)), "only Good or Fair prices");
+  assert.match(r.data.embeds[0].title, /Question 1 of 6/); assert.match(r.data.embeds[0].description, /Time's up <t:\d+:R>/);
+  // the Dunce question has no Deans yet and Deans cache: (none in this bank) · /popquiz again: a game is in progress
+  assert.match((await slash(e, "popquiz", t0 + 2500)).data.content, /game in progress/);
+  // question 1: answer right; the result shows, and 15 seconds later question 2 appears by itself
+  // the bot's "show the next question in 15 seconds" waits on a gate here, so the test decides when the 15 seconds are up
+  let later = null, gate = null; const open = () => { const g = gate; gate = null; if (g) g(); };
+  const deps = { waitUntil: p => { later = p; }, sleep: ms => new Promise(r => { gate = () => { clock += ms; r(); }; }), now: () => clock };
+  clock = t0 + 12000;
+  let a = await answerCurrent(e, D, run.id, t0 + 12000, { deps });
+  assert.equal(a.r.type, 7); assert.match(a.r.data.embeds[0].title, /Right! \+\d+/);
+  assert.match(a.r.data.embeds[0].description, /Next question <t:\d+:R>/);
+  assert.equal(a.r.data.components[0].components[0].label, "Next now");
+  open(); await later;
+  assert.equal(hooks.length, 1, "question 2 shown in the player's message"); assert.match(hooks[0].embeds[0].title, /Question 2 of 6/);
+  let cur = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(run.id).first();
+  assert.equal(cur.pos, 1); assert.equal(cur.state, "asking"); assert.equal(cur.answered, 1);
+  // question 2: answer wrong, then "Next now" skips the pause (and the delayed step does nothing)
+  a = await answerCurrent(e, D, run.id, cur.shown_at + 5000, { text: "nope wrong", deps });
+  assert.match(a.r.data.embeds[0].title, /Not this time/);
+  const nn = await click(e, `qn:${run.id}:2`, cur.shown_at + 7000);
+  assert.equal(nn.type, 7); assert.match(nn.data.embeds[0].title, /Question 3 of 6/);
+  open(); await later; assert.equal(hooks.length, 1, "nothing shown twice");
+  // question 3: nobody answers; the once-a-minute run says time's up at 45 seconds, then shows question 4 after 15
+  cur = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(run.id).first();
+  clock = cur.shown_at + 10000;
+  await runQuiz(e, { left: 44 }, { now, sleep });
+  assert.equal(hooks.length, 3); assert.match(hooks[1].embeds[0].title, /Time's up/); assert.match(hooks[2].embeds[0].title, /Question 4 of 6/);
+  // a late answer to question 3 doesn't count
+  const late = await submit(e, `qxm:${run.id}:2`, "anything", cur.shown_at + 50000);
+  assert.match(late.data.content, /time ran out/);
+  cur = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(run.id).first();
+  assert.equal(cur.asked, 3); assert.equal(cur.answered, 2);
+  const q3 = await D.prepare("SELECT * FROM quiz_run_q WHERE run_id = ? AND pos = 2").bind(run.id).first();
+  assert.equal(q3.took_ms, 45000); assert.equal(q3.points, 0); assert.equal(q3.answer, null);
+  // questions 4-6
+  for (let n = 3; n < 6; n++) {
+    cur = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(run.id).first();
+    a = await answerCurrent(e, D, run.id, cur.shown_at + 4000);
+    if (n < 5) await click(e, `qn:${run.id}:${n + 1}`, cur.shown_at + 5000);
+  }
+  cur = await D.prepare("SELECT * FROM quiz_runs WHERE id = ?").bind(run.id).first();
+  assert.equal(cur.state, "done"); assert.equal(cur.asked, 6); assert.equal(cur.rights, 4);
+  const fin = a.r.data.embeds[0].fields.find(f => /Game over/.test(f.name));
+  assert.match(fin.value, /✅ ❌ ⬛ ✅ ✅ ✅/); assert.match(fin.value, /This week: \d+ points from 1 game on 1 day/);
+  assert.match(fin.value, /1,500 THC drawing: 1\/7 days, 1\/10 games/);
+  assert.equal(a.r.data.components[0].components[0].label, "Share my result");
+  // share: a public message with no answers in it
+  const sh = await click(e, `qsh:${run.id}`, cur.finished_at + 2000);
+  assert.equal(sh.type, 4); assert.ok(!sh.data.flags, "visible to everyone");
+  assert.match(sh.data.content, /\*\*Marklar\*\* scored \*\*\d+ points\*\*/); assert.match(sh.data.content, /✅ ❌ ⬛ ✅ ✅ ✅/);
+  assert.match((await click(e, `qsh:${run.id}`, cur.finished_at + 3000)).data.content, /already shared/);
+  // the same window: no second game
+  r = await slash(e, "popquiz", t0 + 600000);
+  assert.match(r.data.embeds[0].description, /You've played this window/); assert.ok(!r.data.components);
+  assert.match((await click(e, "qs:go", t0 + 600000)).data.content, /already played this window/);
+  // the leaderboard
+  const lb = await slash(e, "leaderboard", t0 + 600000, YOU);
+  assert.match(lb.data.embeds[0].description, /🥇 Marklar: \*\*\d+\*\* · 1 game · [\d.]+s/);
+  // the next window: a new game, with bank questions not seen before where possible
+  r = await click(e, "qs:go", Date.UTC(2027, 0, 8, 23, 5));
+  assert.equal(r.type, 7);
+  const two = (await D.prepare("SELECT question_id FROM quiz_run_q WHERE run_id = (SELECT MAX(id) FROM quiz_runs) AND question_id IS NOT NULL").all()).results.map(x => x.question_id);
+  const one = qs.map(q => q.question_id).filter(Boolean);
+  assert.ok(two.filter(x => one.includes(x)).length <= 1, "mostly new questions");
+  // someone else can't answer my game
+  const mine = await D.prepare("SELECT MAX(id) AS id FROM quiz_runs").first();
+  assert.match((await click(e, `qx:${mine.id}:0`, Date.UTC(2027, 0, 8, 23, 5, 5), YOU)).data.content, /isn't your game/);
+});
+
+test("practice games are admin-only and count nowhere; paused servers and the Institute's pause stop /popquiz", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const t0 = Date.UTC(2027, 0, 9, 15, 0);
+  assert.match((await slash(e, "bongsley", t0, ME, [{ type: 1, name: "test" }])).data.content, /Only The Bongsley Institute's admin/);
+  const r = await slash(e, "bongsley", t0, ADMIN, [{ type: 1, name: "test" }]);
+  assert.equal(r.data.components[0].components[0].custom_id, "qs:test");
+  assert.match((await click(e, "qs:test", t0 + 1000, ME)).data.content, /Only The Bongsley Institute's admin/);
+  const g = await click(e, "qs:test", t0 + 1000, ADMIN);
+  assert.match(g.data.embeds[0].title, /practice/);
+  assert.equal((await D.prepare("SELECT test FROM quiz_runs").first()).test, 1);
+  assert.equal((await standings(D, week(t0).key)).length, 0);
+  await D.prepare("UPDATE quiz_servers SET paused = 1 WHERE guild_id = '888'").run();
+  assert.match((await slash(e, "popquiz", t0, YOU, [], "888")).data.content, /turned off in this server/);
+  await slash(e, "bongsley", t0, ADMIN, [{ type: 1, name: "pause" }]);
+  assert.match((await slash(e, "popquiz", t0, YOU)).data.content, /paused/);
+});
+
+test("/bongsley week makes a week lightning; /bongsley schedule changes the mix", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const t0 = Date.UTC(2027, 0, 9, 15, 0);
+  let r = await slash(e, "bongsley", t0, ADMIN, [{ type: 1, name: "week", options: [{ name: "style", value: "lightning" }, { name: "which", value: "this" }] }]);
+  assert.match(r.data.content, /Lightning week.*15s to answer, 10s pause/);
+  r = await slash(e, "popquiz", t0, ME);
+  assert.match(r.data.embeds[0].description, /Lightning week/); assert.match(r.data.embeds[0].description, /15 seconds each/);
+  await click(e, "qs:go", t0 + 1000);
+  assert.equal((await D.prepare("SELECT seconds FROM quiz_runs").first()).seconds, 15);
+  r = await slash(e, "bongsley", t0, ADMIN, [{ type: 1, name: "schedule", options: [{ name: "price", value: 0 }, { name: "hemp", value: 5 }] }]);
+  assert.match(r.data.content, /0 price, 5 Hemp Paper, 1 Bongsley/);
+});
+
+/* ---------- the week's results ---------- */
+async function playedWeek(D, wk, id, name, { games, days = games, pts, rights, time = 60000 }) {
+  for (let n = 0; n < games; n++) {
+    const at = wk.start + 3600e3 + (n % days) * 86400e3 + Math.floor(n / days) * 6 * 3600e3 + Number(id.slice(0, 2)) * 60000 * 7;
+    await D.prepare(`INSERT INTO quiz_runs (discord_id, name, week, win_start, day, started_at, seconds, pause, count, pos, state, points, time_ms, answered, rights, asked)
+        VALUES (?, ?, ?, ?, ?, ?, 45, 15, 6, 5, 'done', ?, ?, 6, ?, 6)`).bind(id, name, wk.key, at, dayKey(at), at, n === 0 ? pts : 0, n === 0 ? time : 0, n === 0 ? rights : 0).run();
+  }
+}
+test("week end: results, roles, the Dunce nickname, chosen prizes to first place, THC drawings", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const thisWeek = week(Date.UTC(2027, 0, 14, 6, 0)), last = week(thisWeek.start - 1000);
+  await playedWeek(D, last, ME, "Marklar", { games: 10, days: 7, pts: 40, rights: 20 });
+  await playedWeek(D, last, YOU, "Youngster", { games: 7, pts: 20, rights: 14 });
+  await playedWeek(D, last, THEM, "Them", { games: 2, pts: 3, rights: 2 });
+  await D.prepare("INSERT INTO quiz_weeks (week, prizes, source, updated_at) VALUES (?, ?, 'admin', 0)").bind(last.key, JSON.stringify([{ id: "1099511627776", tpl: 500, name: "Gilded Bilbo" }, { id: "1099511627777", tpl: 501, name: "Neon Zong" }])).run();
+  await D.prepare("INSERT INTO quiz_players (discord_id, prize_wallet, updated_at) VALUES (?, 'marklarxnfts', 0), (?, 'youwallet', 0)").bind(ME, YOU).run();
+  // not before the week has settled for 15 minutes
+  await runAwards(e, { left: 44 }, thisWeek.start + 60000);
+  assert.equal(posts.filter(p => p.embeds && /results/.test(p.embeds[0].title)).length, 0);
+  await runAwards(e, { left: 44 }, thisWeek.start + 16 * 60000);
   const results = posts.filter(p => p.embeds && /results/.test(p.embeds[0].title));
   assert.equal(results.length, 2, "announced in both servers");
-  assert.match(results[0].embeds[0].description, /Trivia Week Champ: Marklar/); assert.match(results[0].embeds[0].description, /Bongsley Dunce Cap: Them\*\* \(2 wrong/);
+  const d = results[0].embeds[0].description;
+  assert.match(d, /🥇 Marklar: 40 points \(10 games\)/); assert.match(d, /Trivia Week Champ: Marklar/);
+  assert.match(d, /Bongsley Dunce Cap: Them\*\* \(17% right\)/);
+  assert.match(d, /Prizes: \*\*Gilded Bilbo, Neon Zong\*\* → Marklar/);
+  assert.match(d, /1,500 THC drawing: \*\*Marklar\*\*/); assert.match(d, /1,000 THC drawing: \*\*(Youngster|Them)\*\*/);
   assert.ok(roleAdds.some(r => r.g === "777" && r.u === ME && r.r === "r-champ")); assert.ok(roleAdds.some(r => r.g === "777" && r.u === THEM && r.r === "r-dunce"));
   assert.ok(created.some(c => c.g === "888" && c.name === "Trivia Week Champ"), "missing roles are made in other servers");
   assert.ok(nicks.some(n => n.u === THEM && n.nick === DUNCE_NICK));
-  const nk = await D.prepare("SELECT * FROM quiz_nicks WHERE discord_id = ? AND guild_id = '777'").bind(THEM).first();
-  assert.equal(nk.old_nick, "Them"); assert.equal(nk.until, thisWeek.end);
-  // the prize is marked ready for GitHub to send, and the winner is told
-  let a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
-  assert.equal(a.status, "ready"); assert.equal(a.prize_wallet, "marklarxnfts");
-  assert.ok(posts.some(p => p.ch === "dm-" + ME && /You won \*\*Neon Zong\*\*.*being sent to `marklarxnfts`/.test(p.content)));
-  // GitHub sent it: the bot tells the winner and the admin
+  // prizes go through the checks, then to GitHub to send (all the NFTs together)
+  for (let k = 0; k < 3; k++) await runAwards(e, { left: 44 }, thisWeek.start + (17 + k) * 60000);
+  const wk = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(wk.status, "ready"); assert.equal(wk.prize_asset, "1099511627776,1099511627777"); assert.equal(wk.prize_wallet, "marklarxnfts");
+  const d1 = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("d1500:" + last.key).first();
+  assert.equal(d1.prize_asset, "THC:1500"); assert.equal(d1.prize_to_id, ME); assert.equal(d1.status, "ready");
+  const d2 = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("d1000:" + last.key).first();
+  assert.notEqual(d2.prize_to_id, ME, "one win each");
+  assert.ok(posts.some(p => p.ch === "dm-" + ME && /You won \*\*Gilded Bilbo, Neon Zong\*\*/.test(p.content)));
+  assert.ok(posts.some(p => p.ch === "dm-" + ME && /You won \*\*1,500 THC\*\*/.test(p.content)));
+  // GitHub sent it: the winner and the admin hear about it
   await D.prepare("UPDATE quiz_awards SET status = 'sent_new', tx = 'abc123' WHERE award = ?").bind("week:" + last.key).run();
-  await runAwards(e, { left: 44 }, thisWeek.start + 650000);
+  await runAwards(e, { left: 44 }, thisWeek.start + 30 * 60000);
   assert.ok(posts.some(p => p.ch === "dm-" + ME && /was sent to `marklarxnfts`.*abc123/.test(p.content)));
-  assert.ok(posts.some(p => p.ch === "dm-" + ADMIN && /Prize sent: \*\*Neon Zong\*\*/.test(p.content)));
-  a = await D.prepare("SELECT status FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first(); assert.equal(a.status, "sent");
-  // this week's prize was picked (not the one already promised) and the admin told
-  const cur = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + thisWeek.key).first();
-  assert.equal(cur.status, "picked"); assert.equal(cur.prize_asset, "1099511627776");
+  // this week's prizes: none chosen, so 2 random ones that aren't promised already, and the admin is told
+  const cur = await D.prepare("SELECT * FROM quiz_weeks WHERE week = ?").bind(thisWeek.key).first();
+  const picked = JSON.parse(cur.prizes).map(p => p.id);
+  assert.equal(picked.length, 2); assert.equal(cur.source, "random");
+  assert.ok(!picked.includes("1099511627776") && !picked.includes("1099511627777"));
+  assert.ok(posts.some(p => p.ch === "dm-" + ADMIN && /picked at random.*template #/.test(p.content)));
   // running again does nothing twice
-  const before = posts.length; await runAwards(e, { left: 44 }, thisWeek.start + 700000); assert.equal(posts.length, before);
+  const before = posts.filter(p => p.embeds).length; await runAwards(e, { left: 44 }, thisWeek.start + 40 * 60000); assert.equal(posts.filter(p => p.embeds).length, before);
   // a week later the nickname is put back
   members["777"][THEM].nick = DUNCE_NICK; nicks = [];
   await runAwards(e, { left: 44 }, thisWeek.end + 60000);
@@ -177,50 +333,111 @@ test("week end: results in every server, roles and the Dunce nickname, prize han
   members["777"][THEM].nick = "Them";
 });
 
+test("the checks hold a prize for review, and the admin can send it anyway or pass it on", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const thisWeek = week(Date.UTC(2027, 0, 21, 6, 0)), last = week(thisWeek.start - 1000);
+  await playedWeek(D, last, YOU, "Youngster", { games: 7, pts: 30, rights: 14 });
+  await playedWeek(D, last, THEM, "Them", { games: 7, pts: 20, rights: 14 });
+  await D.prepare("INSERT INTO quiz_weeks (week, prizes, source, updated_at) VALUES (?, ?, 'admin', 0)").bind(last.key, JSON.stringify([{ id: "1099511627778", tpl: 502, name: "Rock" }])).run();
+  // Youngster's prize wallet is also linked to another Discord account
+  await D.prepare("INSERT INTO quiz_players (discord_id, prize_wallet, updated_at) VALUES (?, 'sharedwallet', 0), (?, 'themwallet', 0)").bind(YOU, THEM).run();
+  await D.prepare("INSERT INTO wallets (account, discord_id, source, verified_at, created_at) VALUES ('sharedwallet', '444444444444444444', 'verified', 1, 1)").run();
+  for (let k = 0; k < 4; k++) await runAwards(e, { left: 44 }, thisWeek.start + (16 + k) * 60000);
+  const a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(a.status, "review"); assert.match(a.flags, /Wallet sharedwallet is also linked to someone else/);
+  const dmTo = posts.find(p => p.ch === "dm-" + ADMIN && /Held for your review/.test(p.content || "") && /Rock/.test(p.content));
+  assert.ok(dmTo); assert.deepEqual(dmTo.components[0].components.map(c => c.custom_id), ["qv:ok:week:" + last.key, "qv:skip:week:" + last.key]);
+  assert.match((await click(e, "qv:skip:week:" + last.key, thisWeek.start + 30 * 60000, ME)).data.content, /Only The Bongsley Institute's admin/);
+  const ok = await click(e, "qv:skip:week:" + last.key, thisWeek.start + 30 * 60000, ADMIN);
+  assert.match(ok.data.content, /Passing on/);
+  await runAwards(e, { left: 44 }, thisWeek.start + 31 * 60000);     // to second place, checked again
+  let b = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(b.prize_to_id, THEM); assert.equal(b.status, "check");
+  await runAwards(e, { left: 44 }, thisWeek.start + 32 * 60000);
+  b = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(b.status, "ready", "nothing found for Them"); assert.equal(b.prize_wallet, "themwallet");
+  // "Send it anyway" on a held drawing
+  const held = await D.prepare("SELECT award FROM quiz_awards WHERE status = 'review' AND award LIKE 'd1000:%'").first();
+  if (held) {
+    await click(e, "qv:ok:" + held.award, thisWeek.start + 33 * 60000, ADMIN);
+    await runAwards(e, { left: 44 }, thisWeek.start + 34 * 60000);
+    assert.equal((await D.prepare("SELECT status FROM quiz_awards WHERE award = ?").bind(held.award).first()).status, "ready");
+  }
+});
+
+test("a shared wallet gets one drawing entry, and a new Discord account is held for review", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const thisWeek = week(Date.UTC(2027, 0, 28, 6, 0)), last = week(thisWeek.start - 1000);
+  const NEW = flake(thisWeek.start - 5 * 86400e3);        // a Discord account made 5 days ago
+  await playedWeek(D, last, YOU, "Youngster", { games: 7, pts: 10, rights: 7 });
+  await playedWeek(D, last, THEM, "Them", { games: 7, pts: 9, rights: 7 });
+  await playedWeek(D, last, NEW, "Newbie", { games: 7, pts: 50, rights: 20 });
+  await D.prepare("INSERT INTO wallets (account, discord_id, source, verified_at, created_at) VALUES ('onewallet', ?, 'verified', 1, 1)").bind(YOU).run();
+  await D.prepare("INSERT INTO quiz_players (discord_id, prize_wallet, updated_at) VALUES (?, 'onewallet', 0)").bind(THEM).run();
+  await D.prepare("INSERT INTO quiz_weeks (week, prizes, source, updated_at) VALUES (?, ?, 'admin', 0)").bind(last.key, JSON.stringify([{ id: "1099511627779", tpl: 503, name: "Slab" }])).run();
+  await runAwards(e, { left: 44 }, thisWeek.start + 16 * 60000);
+  const d = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("d1000:" + last.key).first();
+  assert.equal(JSON.parse(d.results).entrants, 2, "Youngster and Them share a wallet: one entry between them, plus Newbie");
+  for (let k = 0; k < 3; k++) await runAwards(e, { left: 44 }, thisWeek.start + (17 + k) * 60000);
+  const w = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
+  assert.equal(w.prize_to_id, NEW); assert.equal(w.status, "review"); assert.match(w.flags, /only 5 days old/);
+});
+
 test("a winner without a wallet has 48 hours, then it goes to second place", async () => {
   reset(); const e = env(), D = await setup(e);
-  const thisWeek = week(Date.UTC(2027, 0, 14, 6, 0)), last = week(thisWeek.start - 1000);
-  await D.prepare("INSERT INTO quiz_rounds (id, session_id, pos, scope, kind, question, opens_at, closes_at, opened, revealed, week) VALUES (1, 1, 0, 'bongsley', 'text', 'q', 0, 0, 1, 1, ?)").bind(last.key).run();
-  await D.prepare("INSERT INTO quiz_answers (round_id, discord_id, name, answer, at, points, right) VALUES (1, ?, 'Youngster', 'x', 0, 2, 1), (1, ?, 'Marklar', 'x', 1, 1, 1)").bind(YOU, ME).run();
-  await D.prepare("INSERT INTO quiz_awards (award, prize_asset, prize_name, status) VALUES (?, '1099511627777', 'Neon Zong', 'picked')").bind("week:" + last.key).run();
+  const thisWeek = week(Date.UTC(2027, 1, 4, 6, 0)), last = week(thisWeek.start - 1000);
+  await playedWeek(D, last, YOU, "Youngster", { games: 1, pts: 9, rights: 4 });
+  await playedWeek(D, last, ME, "Marklar", { games: 1, pts: 5, rights: 3 });
+  await D.prepare("INSERT INTO quiz_weeks (week, prizes, source, updated_at) VALUES (?, ?, 'admin', 0)").bind(last.key, JSON.stringify([{ id: "1099511627777", tpl: 501, name: "Neon Zong" }])).run();
   await D.prepare("INSERT INTO wallets (account, discord_id, source, verified_at, created_at) VALUES ('iqywam', ?, 'verified', 1, 1)").bind(ME).run();
-  await runAwards(e, { left: 44 }, thisWeek.start + 60000);
+  for (let k = 0; k < 3; k++) await runAwards(e, { left: 44 }, thisWeek.start + (16 + k) * 60000);
   let a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
   assert.equal(a.status, "awaiting_wallet"); assert.equal(a.prize_to_id, YOU);
   assert.ok(posts.some(p => p.ch === "dm-" + YOU && /within 48 hours/.test(p.content)));
   await runAwards(e, { left: 44 }, thisWeek.start + 49 * 3600e3);
+  await runAwards(e, { left: 44 }, thisWeek.start + 49 * 3600e3 + 60000);
   a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
-  assert.equal(a.prize_to_id, ME, "second place"); assert.equal(a.prize_wallet, "iqywam", "their verified wallet");
+  assert.equal(a.prize_to_id, ME, "second place"); assert.equal(a.prize_wallet, "iqywam", "their verified wallet"); assert.equal(a.status, "ready");
 });
 
-test("/bongsley is admin-only; an event runs off the leaderboard and its winner gets a prize", async () => {
-  reset(); const e = env(), D = await setup(e, { questions: "Question: What does THC stand for?\nAnswer: Tetra Hydrinium Credits\n\nQuestion: What is the playing field called?\nAnswer: Smoke Ring" });
-  const ev = (who, options) => handle({ type: 2, guild_id: "777", channel_id: "quiz1", data: { name: "bongsley", options: [{ type: 1, name: "event", options }] }, member: { user: { id: who } } }, e);
-  assert.match((await ev(ME, [{ name: "questions", value: 2 }])).data.content, /Only The Bongsley Institute's admin/);
-  const r = await ev(ADMIN, [{ name: "questions", value: 2 }, { name: "every", value: 60 }, { name: "title", value: "New Year quiz" }]);
-  assert.match(r.data.content, /Event #\d+: 2 questions, one every 60 seconds \(40s to answer\)/); assert.match(r.data.content, /Prize: \*\*/);
-  const s = await D.prepare("SELECT * FROM quiz_sessions WHERE kind = 'event'").first();
-  assert.equal(s.scope, "event:" + s.id); assert.equal(s.gap, 20);
-  const rounds = (await D.prepare("SELECT * FROM quiz_rounds WHERE session_id = ? ORDER BY pos").bind(s.id).all()).results;
-  clock = rounds[0].opens_at - 1000; await runQuiz(e, { left: 44 }, { now, sleep, windowMs: 5000 });
-  assert.equal(posts.filter(p => p.embeds && /New Year quiz/.test(p.embeds[0].title)).length, 1, "only in this server");
-  assert.match(posts.at(-1).embeds[0].footer.text, /event scoreboard · prize:/);
-  const q = await D.prepare("SELECT * FROM quiz_rounds WHERE id = ?").bind(rounds[0].id).first();
-  const got = await answer(e, q.id, YOU, "Youngster", q.question.includes("THC") ? "tetra hydrinium credits" : "smoke ring", q.opens_at + 3000);
-  assert.match(got.data.content, /Got it/);
-  await D.prepare("INSERT INTO quiz_players (discord_id, prize_wallet, updated_at) VALUES (?, 'youwallet', 0)").bind(YOU).run();
-  clock = rounds[0].opens_at + 50000; await runQuiz(e, { left: 44 }, { now, sleep });       // reveal 1, ask 2
-  clock = rounds[1].opens_at + 50000; await runQuiz(e, { left: 44 }, { now, sleep });       // reveal 2
-  assert.equal((await D.prepare("SELECT status FROM quiz_sessions WHERE id = ?").bind(s.id).first()).status, "done");
+test("a daily DM when the prize wallet is low on NFTs or THC", async () => {
+  reset(); const e = env(), D = await setup(e);
+  await runAwards(e, { left: 44 }, Date.UTC(2027, 0, 12, 18, 0));     // 1 PM Eastern
+  const m = posts.find(p => p.ch === "dm-" + ADMIN && /prize wallet \(marklarprize\) has/.test(p.content || ""));
+  assert.ok(m); assert.match(m.content, /only 4 NFTs \(under 6\) and only 4,200 THC \(under 5,000\)/);
+  const n = posts.length; await runAwards(e, { left: 44 }, Date.UTC(2027, 0, 12, 19, 0)); assert.equal(posts.filter(p => /prize wallet \(marklarprize\)/.test(p.content || "")).length, 1, "once a day");
+  assert.ok(posts.length >= n);
+});
+
+/* ---------- server quiz events ---------- */
+test("/quizevent: owners or the host role, only in that server; multiple choice; own scoreboard", async () => {
+  reset(); const e = env(), D = await setup(e, { questions: "Question: Which is a Monsuta class?\nType: choice\nAnswer: Healers\nWrong: Painters\nWrong: Pilots\nSource: Hemp Paper", settings: { mix: { price: 0, hemp: 1, bongsley: 0 } } });
+  const t0 = Date.UTC(2027, 0, 10, 20, 0, 10);
+  const ev = (u, sub, options = [], extra = {}) => slash(e, "quizevent", t0, u, [{ type: 1, name: sub, options }], "777", extra);
+  assert.match((await ev(YOU, "start", [{ name: "questions", value: 1 }])).data.content, /Only people with Manage Server/);
+  await D.prepare("UPDATE quiz_servers SET host_role = 'r-host' WHERE guild_id = '777'").run();
+  assert.match((await ev(YOU, "start", [{ name: "questions", value: 1 }, { name: "prize", value: true }], { roles: ["r-host"] })).data.content, /only for The Bongsley Institute's own events/);
+  const r = await ev(YOU, "start", [{ name: "questions", value: 1 }, { name: "title", value: "Friday quiz" }], { roles: ["r-host"] });
+  assert.match(r.data.content, /Friday quiz\*\*: 1 question, one every 60 seconds \(45s to answer\)/);
+  assert.match((await ev(ME, "start", [{ name: "questions", value: 1 }], { permissions: "32" })).data.content, /already running here/);
+  const s = await D.prepare("SELECT * FROM quiz_sessions").first();
+  assert.deepEqual(JSON.parse(s.servers), [{ g: "777", c: "quiz1" }]);
+  const round = await D.prepare("SELECT * FROM quiz_rounds").first();
+  clock = round.opens_at - 1000; await runQuiz(e, { left: 44 }, { now, sleep, windowMs: 5000 });
+  const q = posts.find(p => p.embeds && /Friday quiz/.test(p.embeds[0].title));
+  assert.equal(q.ch, "quiz1"); assert.equal(posts.filter(p => p.embeds && /Friday quiz/.test(p.embeds[0].title)).length, 1, "only in this server");
+  const buttons = q.components[0].components;
+  const right = buttons.findIndex(b => /Healers/.test(b.label)), wrong = buttons.findIndex(b => !/Healers/.test(b.label));
+  assert.match((await click(e, `qca:${round.id}:${wrong}`, round.opens_at + 2000, ME)).data.content, /Got it/);
+  assert.match((await click(e, `qca:${round.id}:${right}`, round.opens_at + 3000, YOU)).data.content, /Got it: “Healers”/);
+  clock = round.opens_at + 30000; await runQuiz(e, { left: 44 }, { now, sleep });
+  assert.match(edits[0].embeds[0].title, /Answer: Healers/); assert.match(JSON.stringify(edits[0].embeds[0].fields), /Youngster \(\+2\)/);
   await runAwards(e, { left: 44 }, clock);
-  assert.ok(posts.some(p => p.embeds && /New Year quiz · final scores/.test(p.embeds[0].title) && /Youngster/.test(p.embeds[0].description)));
-  const a = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("event:" + s.id).first();
-  assert.equal(a.prize_to_id, YOU); assert.equal(a.prize_wallet, "youwallet");
-  // it didn't touch the weekly leaderboard
-  assert.equal((await standings(D, "bongsley", week(clock).key)).length, 0);
+  assert.ok(posts.some(p => p.embeds && /Friday quiz · final scores/.test(p.embeds[0].title) && /Winner: Youngster/.test(p.embeds[0].description)));
+  assert.equal((await standings(D, week(clock).key)).length, 0, "not on the weekly leaderboard");
 });
 
-test("/wallet, /quiz setup and /quiz pause", async () => {
+test("/wallet, /quiz setup, /quiz host and /quiz pause", async () => {
   reset(); const e = env(), D = await db(e);
   const w = v => handle({ type: 2, data: { name: "wallet", options: v ? [{ name: "account", value: v }] : [] }, member: { user: { id: ME } } }, e);
   assert.match((await w("nosuchwallet")).data.content, /no WAX account/);
@@ -231,31 +448,29 @@ test("/wallet, /quiz setup and /quiz pause", async () => {
   assert.match((await q("status")).data.content, /isn't set up/);
   const s = await q("setup", [{ name: "channel", value: "chan9" }, { name: "nickname", value: false }]);
   assert.match(s.data.content, /posted in <#chan9>/); assert.match(s.data.content, /nickname here: off/);
-  assert.ok(posts.some(p => p.ch === "chan9" && /will post questions here/.test(p.content)));
+  assert.ok(posts.some(p => p.ch === "chan9" && /weekly results/.test(p.content)));
+  assert.match((await q("host", [{ name: "role", value: "r-host" }])).data.content, /<@&r-host> can now start/);
   const row = await D.prepare("SELECT * FROM quiz_servers WHERE guild_id = '888'").first();
-  assert.equal(row.nick, 0); assert.equal(row.roles, 1); assert.equal(row.global, 1);
+  assert.equal(row.nick, 0); assert.equal(row.roles, 1); assert.equal(row.host_role, "r-host");
   await q("pause"); assert.equal((await D.prepare("SELECT paused FROM quiz_servers WHERE guild_id = '888'").first()).paused, 1);
 });
 
-test("the prize transfer is signed by the limited prize key, for one NFT only", async t => {
-  const t0 = performance.now();
+/* ---------- signing (runs on GitHub, where the signing library is installed) ---------- */
+test("the prize transfer is signed by the limited prize key: several NFTs at once, or THC", async t => {
   let A; try { A = await import("@wharfkit/antelope"); } catch (e) { t.skip("signing library not installed here (it is on GitHub)"); return; }
-  console.log("loading the signing library:", (performance.now() - t0).toFixed(1), "ms");
   const key = A.PrivateKey.generate("K1");
   const info = { chain_id: "1064487b3cd1a897ce03ae5b6a865651747e2e152090f99c1d19d44e01aea5a4", head_block_num: 100, last_irreversible_block_num: 90,
     last_irreversible_block_id: "0000005a" + "ab".repeat(28), head_block_id: "00000064" + "cd".repeat(28), head_block_time: "2026-12-31T12:00:00.000" };
-  const started = performance.now();
-  const tx = await buildTransfer({ PRIZE_KEY: String(key), PRIZE_ACCOUNT: "marklarprize", PRIZE_PERMISSION: "prize" }, info, { asset: "1099511627777", to: "marklarxnfts", memo: "prize" });
-  const ms = performance.now() - started;
-  const packed = A.PackedTransaction.from(tx.packed), signed = packed.getSignedTransaction(), bare = packed.getTransaction();
-  const act = bare.actions[0];
-  assert.equal(String(act.account), "atomicassets"); assert.equal(String(act.name), "transfer");
-  assert.deepEqual(act.authorization.map(x => String(x.actor) + "@" + String(x.permission)), ["marklarprize@prize"]);
-  const pub = signed.signatures[0].recoverDigest(bare.signingDigest(info.chain_id));
-  assert.equal(tx.id, String(bare.id));
-  assert.equal(String(pub), String(key.toPublic()));
-  await assert.rejects(buildTransfer({ PRIZE_KEY: String(key) }, info, { asset: "1", to: "Not A Wallet!" }), /bad prize transfer/);
-  const t2 = performance.now();
-  for (let k = 0; k < 5; k++) await buildTransfer({ PRIZE_KEY: String(key) }, info, { asset: "1099511627777", to: "marklarxnfts", memo: "prize " + k });
-  console.log("first signing (with loading the library):", ms.toFixed(1), "ms; after that:", ((performance.now() - t2) / 5).toFixed(1), "ms each");
+  const envK = { PRIZE_KEY: String(key), PRIZE_ACCOUNT: "marklarprize", PRIZE_PERMISSION: "prize" };
+  const check = (tx, account) => {
+    const packed = A.PackedTransaction.from(tx.packed), signed = packed.getSignedTransaction(), bare = packed.getTransaction(), act = bare.actions[0];
+    assert.equal(String(act.account), account); assert.equal(String(act.name), "transfer");
+    assert.deepEqual(act.authorization.map(x => String(x.actor) + "@" + String(x.permission)), ["marklarprize@prize"]);
+    assert.equal(String(signed.signatures[0].recoverDigest(bare.signingDigest(info.chain_id))), String(key.toPublic()));
+    assert.equal(tx.id, String(bare.id));
+  };
+  check(await buildTransfer(envK, info, { assets: ["1099511627777", "1099511627778"], to: "marklarxnfts", memo: "prize" }), "atomicassets");
+  check(await buildTransfer(envK, info, { quantity: "1500.0000 THC", to: "marklarxnfts", memo: "prize" }), "token.faded");
+  await assert.rejects(buildTransfer(envK, info, { asset: "1", to: "Not A Wallet!" }), /bad prize transfer/);
+  await assert.rejects(buildTransfer(envK, info, { quantity: "1500 WAX", to: "marklarxnfts" }), /bad prize transfer/);
 });

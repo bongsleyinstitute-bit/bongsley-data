@@ -3,6 +3,7 @@
    Questions are kept in the database, not in a public file, so the answers aren't published anywhere. */
 import { db } from "../../shared/schema.mjs";
 import { parseBank, bankText } from "../../shared/quizbank.mjs";
+import { week } from "../../shared/quiztime.mjs";
 
 const MAX = 2000;
 export async function isQuizAdmin(env, id) {
@@ -75,4 +76,68 @@ export async function deleteQuestions(req, env, h) {
   const D = await db(env);
   await D.prepare("DELETE FROM quiz_questions WHERE scope = 'bongsley' AND id IN (SELECT value FROM json_each(?))").bind(list).run();
   return h.json(req, await view(D));
+}
+
+/* ---------- each week's prizes and style (the site's Quiz Prizes page) ---------- */
+// The NFTs are read from the prize wallet by the page itself; saving checks each one is really in the prize wallet and
+// isn't already promised to another week or a winner.
+const AA = ["https://wax.api.atomicassets.io", "https://wax-atomic-api.eosphere.io", "https://wax-atomic.alcor.exchange"];
+const ACTIVE = ["picked", "check", "review", "approved", "skip", "awaiting_wallet", "ready", "sending"];
+const STYLES = ["normal", "open", "lightning"];
+const prizeAccount = env => env.PRIZE_ACCOUNT || "marklarprize";
+const J = (s, d) => { try { return s ? JSON.parse(s) : d; } catch (e) { return d; } };
+function upcoming(now) {
+  const out = [week(now)];
+  while (out.length < 6) out.push(week(out[out.length - 1].end + 1000));
+  return out;
+}
+async function promised(D, now, exceptWeek) {
+  const out = new Map(), cur = week(now), lastKey = week(cur.start - 1000).key;
+  // this week's and later weeks' prizes, and last week's until its results are worked out
+  const lastAward = await D.prepare("SELECT status, results FROM quiz_awards WHERE award = ?").bind("week:" + lastKey).first();
+  const lastOpen = !lastAward || !lastAward.results || ACTIVE.includes(lastAward.status);
+  for (const w of (await D.prepare("SELECT week, prizes FROM quiz_weeks WHERE week >= ?").bind(lastKey).all()).results || [])
+    if (w.week !== exceptWeek && (w.week !== lastKey || lastOpen)) for (const p of J(w.prizes, [])) out.set(String(p.id), "the week of " + w.week);
+  for (const a of (await D.prepare("SELECT award, prize_asset FROM quiz_awards WHERE status IN (SELECT value FROM json_each(?)) AND prize_asset != ''").bind(JSON.stringify(ACTIVE)).all()).results || [])
+    if (!a.prize_asset.startsWith("THC:")) for (const id of a.prize_asset.split(",")) out.set(id, "a winner (" + a.award + ")");
+  return out;
+}
+export async function getWeeks(req, env, h) {
+  const g = await adminOnly(req, env, h, true); if (g.res) return g.res;
+  const D = await db(env), now = Date.now(), list = upcoming(now);
+  const rows = (await D.prepare("SELECT * FROM quiz_weeks WHERE week IN (SELECT value FROM json_each(?))").bind(JSON.stringify(list.map(w => w.key))).all()).results || [];
+  const weeks = list.map(w => { const r = rows.find(x => x.week === w.key) || {}; return { key: w.key, start: w.start, end: w.end, style: r.style || "normal", seconds: r.seconds || null, pause: r.pause == null ? null : r.pause, prizes: J(r.prizes, []), source: r.source || "" }; });
+  const taken = [...(await promised(D, now, null))].map(([id, to]) => ({ id, to }));
+  return h.json(req, { ok: true, account: prizeAccount(env), weeks, promised: taken });
+}
+async function assetInfo(id) {
+  for (const host of AA) {
+    try { const r = await fetch(`${host}/atomicassets/v1/assets/${id}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000) }); if (r.ok) { const j = await r.json(); if (j && j.data) return j.data; } if (r.status === 404 || r.status === 416) return null; } catch (e) {}
+  }
+  throw new Error("The WAX NFT servers didn't answer. Please try again.");
+}
+// { week, prizes: ["asset id", ...], style?, seconds?, pause? }
+export async function saveWeek(req, env, h) {
+  const g = await adminOnly(req, env, h); if (g.res) return g.res;
+  const b = await h.body(req), now = Date.now();
+  const wk = b && upcoming(now).find(w => w.key === b.week);
+  if (!wk) return h.json(req, { ok: false, error: "Pick this week or one of the next few." }, 400);
+  const ids = Array.isArray(b.prizes) ? [...new Set(b.prizes.map(String))] : [];
+  if (ids.length > 10 || !ids.every(x => /^\d{1,20}$/.test(x))) return h.json(req, { ok: false, error: "Up to 10 NFTs per week." }, 400);
+  if (b.style != null && !STYLES.includes(b.style)) return h.json(req, { ok: false, error: "Unknown week style." }, 400);
+  const num = (v, lo, hi) => v == null || v === "" ? null : Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : NaN;
+  const seconds = num(b.seconds, 5, 300), pause = num(b.pause, 3, 25);
+  if (Number.isNaN(seconds) || Number.isNaN(pause)) return h.json(req, { ok: false, error: "Seconds to answer: 5 to 300. Pause: 3 to 25." }, 400);
+  const D = await db(env), taken = await promised(D, now, wk.key), prizes = [];
+  for (const id of ids) {
+    if (taken.has(id)) return h.json(req, { ok: false, error: `NFT #${id} is already promised to ${taken.get(id)}.` }, 400);
+    let a; try { a = await assetInfo(id); } catch (e) { return h.json(req, { ok: false, error: e.message }, 502); }
+    if (!a || a.owner !== prizeAccount(env)) return h.json(req, { ok: false, error: `NFT #${id} isn't in ${prizeAccount(env)}.` }, 400);
+    prizes.push({ id, tpl: a.template ? Number(a.template.template_id) : null, name: String(a.name || (a.data && a.data.name) || "NFT #" + id).slice(0, 80) });
+  }
+  const old = await D.prepare("SELECT style, seconds, pause FROM quiz_weeks WHERE week = ?").bind(wk.key).first();
+  await D.prepare(`INSERT INTO quiz_weeks (week, style, seconds, pause, prizes, source, updated_at) VALUES (?, ?, ?, ?, ?, 'admin', ?)
+      ON CONFLICT (week) DO UPDATE SET style = excluded.style, seconds = excluded.seconds, pause = excluded.pause, prizes = excluded.prizes, source = 'admin', updated_at = excluded.updated_at`)
+    .bind(wk.key, b.style || (old && old.style) || "normal", b.style != null ? seconds : old ? old.seconds : null, b.style != null ? pause : old ? old.pause : null, JSON.stringify(prizes), now).run();
+  return getWeeks(new Request(req.url, { headers: req.headers }), env, h);
 }

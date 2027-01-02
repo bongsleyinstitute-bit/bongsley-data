@@ -3,7 +3,8 @@
 import { db, LIMITS } from "../../shared/schema.mjs";
 import { reply, update, button, linkButton, row, SITE } from "./discord.mjs";
 import { loadCards, searchCards, choiceName, confLabel, confReason, fmtW, imgUrl } from "./cards.mjs";
-import { QUIZ_COMMANDS, answerButton, answerSubmit, reportButton, reportSubmit, leaderboard, wallet, quizCmd, bongsleyCmd } from "./quiz/commands.mjs";
+import { QUIZ_COMMANDS, quizComponent, quizModal, leaderboard, wallet, quizCmd, quizEventCmd, bongsleyCmd } from "./quiz/commands.mjs";
+import { popquiz } from "./quiz/solo.mjs";
 
 const OPT = { STRING: 3, USER: 6 };
 // guild (0) and the bot's own DMs (1); installed to servers only
@@ -30,6 +31,8 @@ export async function handle(i, env, deps = {}) {
     if (name === "alerts") return alerts(i, env, false);
     if (name === "price") return price(i, deps);
     if (name === "trader") return trader(i, env);
+    if (name === "popquiz") return popquiz(i, env);
+    if (name === "quizevent") return quizEventCmd(i, env);
     if (name === "leaderboard") return leaderboard(i, env);
     if (name === "wallet") return wallet(i, env);
     if (name === "quiz") return quizCmd(i, env);
@@ -38,15 +41,13 @@ export async function handle(i, env, deps = {}) {
   }
   if (i.type === 3) {
     const id = String((i.data && i.data.custom_id) || "");
-    if (id.startsWith("qa:")) return answerButton(i, env);
-    if (id.startsWith("qr:")) return reportButton(i);
+    if (/^q[a-z]*:/.test(id)) { const r = await quizComponent(i, env, deps); if (r) return r; }
     return component(i, env);
   }
   if (i.type === 4) return autocomplete(i);
   if (i.type === 5) {
     const id = String((i.data && i.data.custom_id) || "");
-    if (id.startsWith("qm:")) return answerSubmit(i, env);
-    if (id.startsWith("qrm:")) return reportSubmit(i, env);
+    if (/^q[a-z]*:/.test(id)) { const r = await quizModal(i, env, deps); if (r) return r; }
   }
   return reply("Sorry, I didn't understand that.", { ephemeral: true });
 }
@@ -57,7 +58,7 @@ function help() {
     "• `/price` · a Faded Monsuta card's fair price, how sure that price is, and the cheapest listing right now",
     "• `/alerts` · your listing alerts. Set them up on the site: pick cards or collections and a price, and I'll message you when one is listed.",
     "• `/trader` · the wallets someone shares on the Trading List (only people who chose to be on it)",
-    "• **Pop quiz** · questions about Faded Monsuta and The Bongsley Institute, with a weekly cross-server leaderboard and prizes. Press **Answer** on a question to answer privately. `/leaderboard` shows the scores, `/wallet` sets where a prize goes. Server owners turn it on with `/quiz setup`.",
+    "• `/popquiz` · 6 questions about Faded Monsuta, the Hemp Paper and The Bongsley Institute, once every 6 hours, just for you. Weekly leaderboard, prizes and THC drawings. `/leaderboard` shows the scores, `/wallet` sets where a prize goes. Server owners: `/quiz setup` for results posts and roles, `/quizevent` for a quiz everyone here plays at once.",
     "",
     `Tools: <${SITE}>  ·  Privacy: <${SITE}/privacy/>`,
     "The bot and the Institute's staff will never ask for your keys, passwords or seed phrase."

@@ -12,7 +12,7 @@
    DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET. */
 import { verifyProof, ProofError } from "./verify.mjs";
 import { db } from "../../shared/schema.mjs";
-import { getBank, importBank, saveQuestion, setActive, deleteQuestions, isQuizAdmin } from "./quiz.mjs";
+import { getBank, importBank, saveQuestion, setActive, deleteQuestions, isQuizAdmin, getWeeks, saveWeek } from "./quiz.mjs";
 import { getAlerts, addAlerts, changeAlerts, removeAlerts, pauseAlerts, saveAlertSettings, testAlert, deleteAlertData } from "./alerts.mjs";
 
 const SITES = ["https://bongsleyinstitute.com", "https://www.bongsleyinstitute.com"];
@@ -52,6 +52,8 @@ export default {
       if (p === "/quiz/save" && m === "POST") return saveQuestion(req, env, H);
       if (p === "/quiz/active" && m === "POST") return setActive(req, env, H);
       if (p === "/quiz/delete" && m === "POST") return deleteQuestions(req, env, H);
+      if (p === "/quiz/weeks" && m === "GET") return getWeeks(req, env, H);
+      if (p === "/quiz/week" && m === "POST") return saveWeek(req, env, H);
       return text("Not found", 404);
     } catch (e) {
       console.log("error", p, e && e.stack || e);

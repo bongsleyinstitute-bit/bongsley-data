@@ -2,12 +2,9 @@
  "note": "Fingerprints of the site code Claude delivered, and the scripts each page may load. Update after each deployment of Claude's changes.",
  "files": {
   "assets/css/site.css": [
-   "7d6ee1f46ecafd7e106ea04d23b37f4ed2715a6f89af60d28370fcfd4e767056",
-   "a0877a38deaf316e6bb37f1b188544869fe82bf6fe12761186a44a03a01c7755",
-   "dea13077e6a0e38a5105df6713646a7c612b503b93f4f9df2c2dd728bcc612c2",
-   "104b77240c207c3ed7c32182a499e597226f66d1e608702f205e2ae3b2c98010",
    "fb949b3487e0b5c84b647a2c14500683f2c7833eb8caf7fb8db6cd1e72e9aa3e",
-   "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b"
+   "27795e26dc5066f30a5af921c89d975f2e7b273f90ab644e41eb980aeb034c5b",
+   "d88f5e69234ff55dff3789b6000e4c906219fd01c39e13dd90f1500bc4af2f38"
   ],
   "assets/js/art.js": [
    "3dea77ff11616411411ef97b46ee70585d8494c1c6022dd3acdb024d1dd0c875"
@@ -106,7 +103,8 @@
   ],
   "assets/js/account.js": [
    "0135fae1e41b2c20a868ef52a76efb35c2c472c41938e33ddd6bde9a59007075",
-   "f9fb938404b7646ff91afe0d7fc1cc16f4e81f7eb539ec28a4d6154f08dcb19e"
+   "f9fb938404b7646ff91afe0d7fc1cc16f4e81f7eb539ec28a4d6154f08dcb19e",
+   "78c5f7eacb240bfb10ad2f37dd65dc79d693d33964a9f39474a271cf76e4d840"
   ],
   "assets/js/traders.js": [
    "a02b5e0dcc833f2c3e9798459f918500c8ec66c746972f67ff9000fea697a053"
@@ -127,7 +125,11 @@
    "d73156da24991fa69bf475162b535d3bda0885347f5bde4d0a39db2ca2ee386e"
   ],
   "assets/js/quiz-questions.js": [
-   "7b7fe1d1739cbf733e703a19c8041f2cf4a9519be34421691793721d89a1264d"
+   "7b7fe1d1739cbf733e703a19c8041f2cf4a9519be34421691793721d89a1264d",
+   "3d685937085353c852d95ed9e5e6fdf014f91a74b4b4e2d761c669aed4ca10b2"
+  ],
+  "assets/js/quiz-prizes.js": [
+   "379c24a48beb611774952fa39244536f4ef70e94310b89404fead30e872c0d9d"
   ]
  },
  "pages": {
@@ -305,6 +307,14 @@
    "../assets/js/wax.js",
    "../assets/js/tools-common.js",
    "../assets/js/quiz-questions.js"
+  ],
+  "quiz-prizes/": [
+   "../assets/js/site.js",
+   "../site-text.js",
+   "../assets/js/art.js",
+   "../assets/js/wax.js",
+   "../assets/js/tools-common.js",
+   "../assets/js/quiz-prizes.js"
   ]
  }
 }

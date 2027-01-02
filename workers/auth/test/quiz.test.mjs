@@ -51,3 +51,37 @@ test("edit, turn off and delete questions", async () => {
   r = await out(await deleteQuestions(post({ ids: [id] }), env, H)); assert.equal(r.j.questions.length, 0);
   assert.equal((await saveQuestion(post({ text: "Answer: no question" }), env, H)).status, 400);
 });
+
+test("prizes for a week: only NFTs in the prize wallet, never promised twice", async () => {
+  const { getWeeks, saveWeek } = await import("../src/quiz.mjs");
+  const env = await setup();
+  const real = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const id = String(url).split("/").pop();
+    const owner = id === "300" ? "someoneelse" : "marklarprize";
+    return new Response(JSON.stringify({ success: true, data: { asset_id: id, owner, name: "Card " + id, template: { template_id: "77" } } }), { headers: { "content-type": "application/json" } });
+  };
+  try {
+    let r = await out(await getWeeks(get(), env, H));
+    assert.equal(r.status, 200); assert.equal(r.j.weeks.length, 6);
+    const [w0, w1] = r.j.weeks;
+    assert.equal((await saveWeek(post({ week: w0.key, prizes: ["100"] }, OTHER), env, H)).status, 403);
+    r = await out(await saveWeek(post({ week: w0.key, prizes: ["100", "200"], style: "lightning", seconds: 20 }), env, H));
+    assert.equal(r.status, 200);
+    const saved = r.j.weeks.find(w => w.key === w0.key);
+    assert.deepEqual(saved.prizes.map(p => [p.id, p.tpl, p.name]), [["100", 77, "Card 100"], ["200", 77, "Card 200"]]);
+    assert.equal(saved.style, "lightning"); assert.equal(saved.seconds, 20);
+    // already promised to another week
+    r = await out(await saveWeek(post({ week: w1.key, prizes: ["200"] }), env, H));
+    assert.equal(r.status, 400); assert.match(r.j.error, /already promised/);
+    // not in the prize wallet
+    r = await out(await saveWeek(post({ week: w1.key, prizes: ["300"] }), env, H));
+    assert.equal(r.status, 400); assert.match(r.j.error, /isn't in marklarprize/);
+    // a week in the past can't be changed
+    r = await out(await saveWeek(post({ week: "2020-01-02", prizes: [] }), env, H));
+    assert.equal(r.status, 400);
+    // saving prizes again keeps the week's style
+    r = await out(await saveWeek(post({ week: w0.key, prizes: ["100"] }), env, H));
+    assert.equal(r.j.weeks.find(w => w.key === w0.key).style, "lightning");
+  } finally { globalThis.fetch = real; }
+});

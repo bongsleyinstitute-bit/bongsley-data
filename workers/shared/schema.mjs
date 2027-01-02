@@ -69,8 +69,10 @@ export const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS quiz_answers_by_user ON quiz_answers (discord_id)`,
   // where to send a prize: a wallet typed with /wallet (or the person's verified wallet from the site)
   `CREATE TABLE IF NOT EXISTS quiz_players (discord_id TEXT PRIMARY KEY, prize_wallet TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL)`,
-  // Prizes: one per week (award 'week:<Thursday>') and one per event with a prize ('event:<id>').
-  // status: picked (reserved for it), awaiting_wallet (winner has 48 hours to add a wallet), sending, sent, unclaimed, none (no prize left)
+  // Prizes: the week's NFTs (award 'week:<Thursday>', all to first place), the THC drawings ('d1500:<Thursday>', 'd1000:<Thursday>')
+  // and events with a prize ('event:<id>'). prize_asset: NFT asset IDs separated by commas, or "THC:1500" for tokens.
+  // status: picked (reserved), check (multi-account checks next), review (held for the admin), approved, awaiting_wallet
+  // (48 hours to add a wallet), ready (GitHub sends it), sending, sent_new/sent, send_failed/failed, unclaimed, none
   `CREATE TABLE IF NOT EXISTS quiz_awards (award TEXT PRIMARY KEY, prize_asset TEXT NOT NULL DEFAULT '', prize_name TEXT NOT NULL DEFAULT '',
      winner_id TEXT NOT NULL DEFAULT '', dunce_id TEXT NOT NULL DEFAULT '', prize_to_id TEXT NOT NULL DEFAULT '', prize_wallet TEXT NOT NULL DEFAULT '',
      status TEXT NOT NULL DEFAULT 'none', deadline INTEGER, tries INTEGER NOT NULL DEFAULT 0, tx TEXT NOT NULL DEFAULT '', results TEXT NOT NULL DEFAULT '',
@@ -79,12 +81,42 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS quiz_nicks (guild_id TEXT NOT NULL, discord_id TEXT NOT NULL, old_nick TEXT, until INTEGER NOT NULL, PRIMARY KEY (guild_id, discord_id))`,
   // "Report this question"
   `CREATE TABLE IF NOT EXISTS quiz_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, round_id INTEGER NOT NULL, discord_id TEXT NOT NULL, name TEXT NOT NULL,
-     note TEXT NOT NULL, at INTEGER NOT NULL)`
+     note TEXT NOT NULL, at INTEGER NOT NULL)`,
+
+  // ---- pop quiz, solo games (Jan 2027) ----
+  // One game: a player's 6 questions, once per 6-hour window (test = 1: a practice game that counts nowhere).
+  // state: asking (question pos is showing since shown_at), pause (answer shown; next question at next_at), done.
+  // token: the latest Discord interaction token for the player's private game message (valid 15 minutes), so the bot can
+  // show the next question or "time's up" by itself.
+  `CREATE TABLE IF NOT EXISTS quiz_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, discord_id TEXT NOT NULL, guild_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
+     week TEXT NOT NULL, win_start INTEGER NOT NULL, day TEXT NOT NULL, started_at INTEGER NOT NULL, test INTEGER NOT NULL DEFAULT 0,
+     style TEXT NOT NULL DEFAULT 'normal', seconds INTEGER NOT NULL, pause INTEGER NOT NULL, count INTEGER NOT NULL,
+     pos INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'asking', shown_at INTEGER, next_at INTEGER, token TEXT NOT NULL DEFAULT '', token_at INTEGER,
+     points INTEGER NOT NULL DEFAULT 0, time_ms INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0, rights INTEGER NOT NULL DEFAULT 0,
+     asked INTEGER NOT NULL DEFAULT 0, shared INTEGER NOT NULL DEFAULT 0, finished_at INTEGER)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS quiz_runs_once ON quiz_runs (discord_id, win_start) WHERE test = 0`,
+  `CREATE INDEX IF NOT EXISTS quiz_runs_by_week ON quiz_runs (week, discord_id)`,
+  `CREATE INDEX IF NOT EXISTS quiz_runs_due ON quiz_runs (state)`,
+  // the questions of one game. question_id: from the bank (or null); card_id: price questions. spec: what counts (JSON).
+  // choices: multiple-choice options in the order shown. took_ms: time to answer (the full time if it ran out).
+  `CREATE TABLE IF NOT EXISTS quiz_run_q (run_id INTEGER NOT NULL, pos INTEGER NOT NULL, question_id INTEGER, card_id INTEGER, topic TEXT NOT NULL DEFAULT '',
+     kind TEXT NOT NULL, question TEXT NOT NULL, spec TEXT NOT NULL, choices TEXT, note TEXT NOT NULL DEFAULT '', img TEXT NOT NULL DEFAULT '',
+     answer TEXT, at INTEGER, took_ms INTEGER, points INTEGER, right INTEGER, PRIMARY KEY (run_id, pos))`,
+  `CREATE INDEX IF NOT EXISTS quiz_run_q_by_question ON quiz_run_q (question_id)`,
+  // Each week's style and prizes. style: normal, open (open-book: more time) or lightning. prizes: JSON [{ id, tpl, name }]
+  // chosen on the site's Quiz Prizes page (source 'admin') or picked at random 24 hours before the week (source 'random').
+  `CREATE TABLE IF NOT EXISTS quiz_weeks (week TEXT PRIMARY KEY, style TEXT NOT NULL DEFAULT 'normal', seconds INTEGER, pause INTEGER,
+     prizes TEXT NOT NULL DEFAULT '[]', source TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)`,
+  // when each player joined each server (from Discord, when they play), for the multi-account checks
+  `CREATE TABLE IF NOT EXISTS quiz_members (guild_id TEXT NOT NULL, discord_id TEXT NOT NULL, joined_at INTEGER, seen_at INTEGER NOT NULL, PRIMARY KEY (guild_id, discord_id))`
 ];
 
 // columns added after the first version (adding one that already exists just fails quietly)
 export const MIGRATIONS = [
-  `ALTER TABLE wallets ADD COLUMN public INTEGER NOT NULL DEFAULT 1`   // 1 = shown on the trading list (if the person is listed)
+  `ALTER TABLE wallets ADD COLUMN public INTEGER NOT NULL DEFAULT 1`,   // 1 = shown on the trading list (if the person is listed)
+  `ALTER TABLE quiz_servers ADD COLUMN host_role TEXT NOT NULL DEFAULT ''`,   // a role allowed to start quiz events (besides Manage Server)
+  `ALTER TABLE quiz_reports ADD COLUMN question TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE quiz_awards ADD COLUMN flags TEXT NOT NULL DEFAULT ''`        // multi-account check results (for the admin's review)
 ];
 
 const ready = new WeakMap();
