@@ -24,6 +24,19 @@ async function owner(asset) {
   return null;
 }
 
+// Check the prize key matches marklarprize's "prize" permission (only the public key is shown; the private key never is)
+if (PRIZE_KEY) {
+  try {
+    const A = await import("@wharfkit/antelope");
+    const pub = String(A.PrivateKey.from(PRIZE_KEY).toPublic());
+    const r = await fetch("https://wax.greymass.com/v1/chain/get_account", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account_name: env.PRIZE_ACCOUNT }) });
+    const acct = await r.json();
+    const perm = (acct.permissions || []).find(x => x.perm_name === env.PRIZE_PERMISSION);
+    const keys = perm ? perm.required_auth.keys.map(k => String(A.PublicKey.from(k.key))) : [];
+    const links = perm && perm.linked_actions ? perm.linked_actions.map(l => l.account + "::" + (l.action || "*")).join(", ") : "(not shown by this server)";
+    console.log(`Prize key: public key ${pub.slice(0, 10)}…${pub.slice(-6)}. ${env.PRIZE_ACCOUNT}@${env.PRIZE_PERMISSION}: ${perm ? (keys.includes(pub) ? "matches ✓" : "does NOT match ✗") : "permission not found ✗"}, parent ${perm ? perm.parent : "?"}, linked to: ${links}`);
+  } catch (e) { console.log("Couldn't check the prize key:", e.message); }
+}
 const ready = (await sql("SELECT award, prize_asset, prize_wallet, prize_name, tries FROM quiz_awards WHERE status = 'ready'")).results || [];
 if (!ready.length) { console.log("No prizes waiting."); process.exit(0); }
 if (!PRIZE_KEY) { console.log(`${ready.length} prize(s) waiting, but the PRIZE_KEY secret isn't set up yet. The bot will ask the admin to send them by hand.`); process.exit(0); }
