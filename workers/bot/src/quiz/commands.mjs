@@ -29,6 +29,8 @@ export const QUIZ_COMMANDS = [
         { type: T.CHANNEL, name: "channel", description: "Where weekly results and quiz events are posted", required: true, channel_types: [0] },
         { type: T.BOOL, name: "nickname", description: "Allow the weekly \"Dunce Cap Wearer\" nickname here (default yes)" },
         { type: T.BOOL, name: "roles", description: `Allow the ${CHAMP} and ${DUNCE} roles here (default yes)` }] },
+      { type: T.SUB, name: "players", description: "Let a role play /popquiz here (leave empty: only Manage Server)", options: [
+        { type: T.ROLE, name: "role", description: "The role that may play /popquiz (choose @everyone for everyone)" }] },
       { type: T.SUB, name: "host", description: "Let a role start quiz events here (leave empty to remove it)", options: [
         { type: T.ROLE, name: "role", description: "The role that may use /quizevent" }] },
       { type: T.SUB, name: "pause", description: "Turn /popquiz and results posts off here for now" },
@@ -222,18 +224,23 @@ export async function quizCmd(i, env) {
   if (o.name === "setup") {
     const ch = String(opt(o, "channel")), nick = opt(o, "nickname"), roles = opt(o, "roles");
     const b = budget(3);
-    const test = await discord(env, b, `/channels/${ch}/messages`, { method: "POST", body: { content: "🧠 The Bongsley pop quiz's weekly results and this server's quiz events will be posted here. Play anytime with `/popquiz`.", allowed_mentions: { parse: [] } } });
+    const test = await discord(env, b, `/channels/${ch}/messages`, { method: "POST", body: { content: "🧠 The Bongsley pop quiz's weekly results and this server's quiz events will be posted here.", allowed_mentions: { parse: [] } } });
     if (!test.ok) return reply(`I can't post in <#${ch}>. In that channel's settings → Permissions, let my role **View Channel**, **Send Messages** and **Embed Links**, then try again.`, { ephemeral: true });
     await D.prepare(`INSERT INTO quiz_servers (guild_id, channel_id, global, nick, roles, paused, set_by, updated_at) VALUES (?, ?, 1, ?, ?, 0, ?, ?)
         ON CONFLICT (guild_id) DO UPDATE SET channel_id = excluded.channel_id, global = 1, nick = excluded.nick, roles = excluded.roles, paused = 0, set_by = excluded.set_by, updated_at = excluded.updated_at`)
       .bind(g, ch, nick === false ? 0 : 1, roles === false ? 0 : 1, String(userOf(i).id), now).run();
     return reply([`✅ Weekly results and quiz events will be posted in <#${ch}>.`,
-      "Members play anytime with `/popquiz` (6 questions, once every 6 hours, only they see it).",
+      "Who can play `/popquiz` here: only people with Manage Server until you pick a role with `/quiz players role:@TheRole` (6 questions, once every 6 hours, only they see it).",
       `Weekly "Dunce Cap Wearer" nickname here: ${nick === false ? "off" : "on"} · ${CHAMP} and ${DUNCE} roles here: ${roles === false ? "off" : "on"}.`,
       nick === false && roles === false ? "" : "For nicknames and roles to work, my role needs **Manage Nicknames** and **Manage Roles**, and must sit above the members' roles in Server Settings → Roles. Nobody can change the server owner's nickname.",
       "To let a role run quiz events here: `/quiz host role:@TheRole`."].filter(Boolean).join("\n"), { ephemeral: true });
   }
   if (!cur) return reply("The quiz isn't set up here yet. Use `/quiz setup` first.", { ephemeral: true });
+  if (o.name === "players") {
+    const role = opt(o, "role");
+    await D.prepare("UPDATE quiz_servers SET player_role = ?, updated_at = ? WHERE guild_id = ?").bind(role ? String(role) : "", now, g).run();
+    return reply(!role ? "✅ Only people with Manage Server can play `/popquiz` here now." : String(role) === g ? "✅ Everyone here can play `/popquiz` now." : `✅ People with <@&${role}> (and anyone with Manage Server) can play \`/popquiz\` here now.`, { ephemeral: true });
+  }
   if (o.name === "host") {
     const role = opt(o, "role");
     await D.prepare("UPDATE quiz_servers SET host_role = ?, updated_at = ? WHERE guild_id = ?").bind(role ? String(role) : "", now, g).run();
@@ -249,6 +256,7 @@ export async function quizCmd(i, env) {
   }
   return reply([`Results and events channel: <#${cur.channel_id}>${cur.paused ? " (⏸️ paused)" : ""}`,
     `Dunce nickname: ${cur.nick ? "on" : "off"} · roles: ${cur.roles ? "on" : "off"}`,
+    `Who can play /popquiz: ${cur.player_role ? (cur.player_role === g ? "everyone" : `<@&${cur.player_role}>`) + " and Manage Server" : "Manage Server only (set a role with /quiz players)"}`,
     `Quiz host role: ${cur.host_role ? `<@&${cur.host_role}>` : "none (Manage Server only)"}`].join("\n"), { ephemeral: true });
 }
 

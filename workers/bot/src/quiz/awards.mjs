@@ -4,8 +4,10 @@
    - Prizes: the admin picks NFTs for each week on the site's Quiz Prizes page. If none are picked by Wednesday 12:01 AM
      (24 hours before the week), 2 random NFTs from the prize wallet are picked and the admin gets a DM. All go to first place.
    - Most points wins (ties: the fastest total answer time; still tied: one at random, and the admin is told).
-     The winner gets the Trivia Week Champ role. The lowest accuracy (at least 2 games, never the winner) gets the Bongsley
-     Dunce Cap role and the "Dunce Cap Wearer" nickname for a week, in servers that allow them.
+     The winner gets the Trivia Week Champ role. The most wrong answers (answers given that were wrong; ties: the lower
+     accuracy; never the winner) gets the Bongsley Dunce Cap role and the "Dunce Cap Wearer" nickname for a week, in servers
+     that allow them.
+   - Games, days and the drawings only count games with answers to at least 4 of the 6 questions (points always count).
    - THC drawings: 1,500 THC among players with a 7-day streak and 10+ games; then 1,000 THC among players with 7+ games
      (not the 1,500 winner). One entry per Discord account and one per wallet.
    - Before anything is sent, the checks in flags.mjs run. If anything is found, the admin decides (DM with buttons).
@@ -16,7 +18,7 @@
 import { db } from "../../../shared/schema.mjs";
 import { discord, dm, button, row, SITE, OutOfCalls, RateLimited } from "../discord.mjs";
 import { week, et } from "./time.mjs";
-import { getSettings, getState, setState, adminId, DRAWS, THC } from "./settings.mjs";
+import { getSettings, getState, setState, adminId, DRAWS, THC, COUNTS_SQL } from "./settings.mjs";
 import { flagsFor, walletsOf } from "./flags.mjs";
 import { shuffle } from "./pick.mjs";
 
@@ -34,9 +36,9 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /* ---------- scores ---------- */
 export async function standings(D, wkKey) {
   const rows = (await D.prepare(`SELECT discord_id AS id, MAX(name) AS name, SUM(points) AS pts, SUM(time_ms) AS time, SUM(rights) AS rights, SUM(asked) AS asked,
-      SUM(CASE WHEN answered > 0 THEN 1 ELSE 0 END) AS plays, COUNT(DISTINCT CASE WHEN answered > 0 THEN day END) AS days
+      SUM(answered) AS answered, SUM(CASE WHEN ${COUNTS_SQL} THEN 1 ELSE 0 END) AS plays, COUNT(DISTINCT CASE WHEN ${COUNTS_SQL} THEN day END) AS days
     FROM quiz_runs WHERE week = ? AND test = 0 GROUP BY discord_id HAVING SUM(asked) > 0 ORDER BY pts DESC, time ASC, MIN(started_at) ASC`).bind(wkKey).all()).results || [];
-  return rows.map(r => ({ ...r, wrongs: r.asked - r.rights }));
+  return rows.map(r => ({ ...r, wrongs: r.answered - r.rights }));
 }
 export async function eventStandings(D, scope) {
   return ((await D.prepare(`SELECT a.discord_id AS id, MAX(a.name) AS name, SUM(COALESCE(a.points, 0)) AS pts,
@@ -44,11 +46,11 @@ export async function eventStandings(D, scope) {
     FROM quiz_answers a JOIN quiz_rounds r ON r.id = a.round_id WHERE r.scope = ? AND r.revealed = 1
     GROUP BY a.discord_id ORDER BY pts DESC, rights DESC, MIN(a.at) ASC`).bind(scope).all()).results || []);
 }
-/* the lowest accuracy among players with at least 2 games' worth of questions (never the winner) */
-export function pickDunce(rows, winnerId, minAsked = 12) {
-  const c = rows.filter(r => r.id !== winnerId && r.asked >= minAsked && r.wrongs > 0);
-  const acc = r => r.rights / Math.max(1, r.asked);
-  c.sort((a, b) => acc(a) - acc(b) || b.wrongs - a.wrongs);
+/* the most wrong answers (ties: the lower accuracy), never the winner */
+export function pickDunce(rows, winnerId) {
+  const c = rows.filter(r => r.id !== winnerId && r.wrongs > 0);
+  const acc = r => r.rights / Math.max(1, r.answered);
+  c.sort((a, b) => b.wrongs - a.wrongs || acc(a) - acc(b));
   return c[0] || null;
 }
 /* the winner: most points, then the fastest total time; a tie after that is broken at random */
@@ -233,7 +235,7 @@ function resultsMessage(title, rows, res, extra, champ = CHAMP) {
   const top = rows.slice(0, 5).map((r, i) => `${["🥇", "🥈", "🥉", "4.", "5."][i]} ${r.name}: ${plural(r.pts, "point")}${r.plays != null ? ` (${plural(r.plays, "game")})` : ""}`).join("\n");
   const lines = [top || "Nobody played."];
   if (res.winner) lines.push(`\n🏆 **${champ}: ${res.winner.name}**`);
-  if (res.dunce) lines.push(`🎓 **${DUNCE}: ${res.dunce.name}** (${Math.round(100 * res.dunce.rights / Math.max(1, res.dunce.asked))}% right)`);
+  if (res.dunce) lines.push(`🎓 **${DUNCE}: ${res.dunce.name}** (${plural(res.dunce.wrongs, "wrong answer")})`);
   if (res.prize && res.winner) lines.push(`🎁 Prize${res.prize.includes(",") ? "s" : ""}: **${res.prize}** → ${res.winner.name}`);
   for (const d of res.draws || []) lines.push(`🎟️ ${d.label}: **${d.name}**`);
   if (extra) lines.push(extra);
@@ -306,7 +308,7 @@ async function weekly(env, D, b, now) {
     const queue = winner ? rows.filter(r => r.id !== winner.id && r.pts > 0).slice(0, 1).map(r => r.id) : [];
     const draws = await drawings(D, last.key, rows, now);
     res = { rows: rows.slice(0, 10).map(r => ({ id: r.id, name: r.name, pts: r.pts, plays: r.plays, time: r.time })), winner: winner && { id: winner.id, name: winner.name },
-      dunce: dunce && { id: dunce.id, name: dunce.name, rights: dunce.rights, asked: dunce.asked }, queue, prize: prizeNames, draws, tied: tied.map(t => t.name) };
+      dunce: dunce && { id: dunce.id, name: dunce.name, wrongs: dunce.wrongs }, queue, prize: prizeNames, draws, tied: tied.map(t => t.name) };
     const give = winner && prizeIds;
     await D.prepare("UPDATE quiz_awards SET results = ?, winner_id = ?, dunce_id = ?, prize_to_id = ?, prize_asset = ?, prize_name = ?, status = ?, updated_at = ? WHERE award = ?")
       .bind(JSON.stringify(res), winner ? winner.id : "", dunce ? dunce.id : "", give ? winner.id : "", prizeIds, prizeNames, give ? "check" : "none", now, key).run();

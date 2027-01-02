@@ -1,4 +1,5 @@
-/* Solo games: /popquiz. Each player can play once per 6-hour window (12 AM, 6 AM, 12 PM, 6 PM Eastern by default):
+/* Solo games: /popquiz. Only the server's owner (anyone with Manage Server) and the server's quiz player role (set with
+   /quiz players) can play. Each player can play once per 6-hour window (12 AM, 6 AM, 12 PM, 6 PM Eastern by default):
    6 questions picked just for them, shown privately (only they can see it). Each question has 45 seconds by default, then the
    answer shows for 15 seconds and the next question appears by itself ("Next now" skips the wait).
 
@@ -9,7 +10,7 @@ import { db } from "../../../shared/schema.mjs";
 import { answerText } from "../../../shared/quizbank.mjs";
 import { reply, update, button, row, discord, API, snowflakeTime, SITE, budget } from "../discord.mjs";
 import { loadCards, fmtW } from "../cards.mjs";
-import { getSettings, windowAt, weekStyle, adminId, DRAWS } from "./settings.mjs";
+import { getSettings, windowAt, weekStyle, adminId, DRAWS, counts, COUNTS_SQL, needed } from "./settings.mjs";
 import { week, dayKey } from "./time.mjs";
 import { pickGame } from "./pick.mjs";
 import { scoreSolo, maxPoints } from "./score.mjs";
@@ -24,7 +25,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const secs = ms => (ms / 1000).toFixed(1).replace(/\.0$/, "") + "s";
 const J = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 
-const HINT = { price: "Within 10% of the fair price: 3 points · 25%: 2 · 50%: 1", list: "1 point for each, +1 for naming them all", deans: "1 point for each, +1 for naming them all",
+const HINT = { price: "Within 5% of the fair price: 3 points · 15%: 2 · 25%: 1", list: "1 point for each, +1 for naming them all", deans: "1 point for each, +1 for naming them all",
   choice: "1 point", text: "2 points", number: "2 points", date: "2 points" };
 const LETTERS = ["A", "B", "C", "D", "E"];
 
@@ -72,6 +73,7 @@ export async function resultView(D, run, q, { final }) {
   }
   const qs = (await D.prepare("SELECT * FROM quiz_run_q WHERE run_id = ? ORDER BY pos").bind(run.id).all()).results || [];
   const sum = [`${qs.map(mark).join(" ")}`, `**${plural(run.points, "point")}** · ${run.rights} of ${run.count} right · total time ${secs(run.time_ms)}`];
+  if (!run.test && !counts(run.answered, run.count)) sum.push(`This game doesn't count toward your games, streak or the drawings: that needs answers to at least ${needed(run.count)} of the ${run.count} questions.`);
   if (!run.test) sum.push(...(await playerLines(D, run.discord_id, run.started_at)));
   else sum.push("Practice game: it doesn't count anywhere.");
   embed.fields.push({ name: "🏁 Game over", value: sum.join("\n").slice(0, 1024) });
@@ -82,12 +84,12 @@ export async function resultView(D, run, q, { final }) {
 
 /* ---------- a player's week ---------- */
 export async function playerWeek(D, id, wkKey) {
-  const rows = (await D.prepare("SELECT day, answered, points, time_ms FROM quiz_runs WHERE discord_id = ? AND week = ? AND test = 0").bind(id, wkKey).all()).results || [];
-  const played = rows.filter(r => r.answered > 0);
+  const rows = (await D.prepare("SELECT day, answered, count, points, time_ms FROM quiz_runs WHERE discord_id = ? AND week = ? AND test = 0").bind(id, wkKey).all()).results || [];
+  const played = rows.filter(r => counts(r.answered, r.count));
   return { plays: played.length, days: new Set(played.map(r => r.day)).size, points: rows.reduce((n, r) => n + r.points, 0), time: rows.reduce((n, r) => n + r.time_ms, 0) };
 }
 export async function streak(D, id, now) {
-  const days = new Set(((await D.prepare("SELECT DISTINCT day FROM quiz_runs WHERE discord_id = ? AND test = 0 AND answered > 0 AND started_at > ?").bind(id, now - 400 * 86400e3).all()).results || []).map(r => r.day));
+  const days = new Set(((await D.prepare(`SELECT DISTINCT day FROM quiz_runs WHERE discord_id = ? AND test = 0 AND ${COUNTS_SQL} AND started_at > ?`).bind(id, now - 400 * 86400e3).all()).results || []).map(r => r.day));
   let n = 0, t = now;
   if (!days.has(dayKey(t))) t -= 86400e3;            // not played yet today: the streak still counts up to yesterday
   while (days.has(dayKey(t))) { n++; t -= 86400e3; }
@@ -109,11 +111,19 @@ async function noteMember(D, i, now) {
   if (g) await D.prepare("INSERT INTO quiz_members (guild_id, discord_id, joined_at, seen_at) VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, discord_id) DO UPDATE SET joined_at = COALESCE(excluded.joined_at, joined_at), seen_at = excluded.seen_at")
     .bind(g, String(userOf(i).id), isFinite(j) ? j : null, now).run();
 }
+const PERM = { ADMIN: 8n, MANAGE_GUILD: 32n };
+export function canManage(i) {
+  let p = 0n; try { p = BigInt((i.member && i.member.permissions) || "0"); } catch (e) {}
+  return !!((p & PERM.ADMIN) || (p & PERM.MANAGE_GUILD));
+}
 async function blocked(D, s, i) {
   const g = String(i.guild_id || "");
   if (!g) return "Use `/popquiz` in a server that has the Bongsley bot.";
-  const sv = await D.prepare("SELECT paused FROM quiz_servers WHERE guild_id = ?").bind(g).first();
+  const sv = await D.prepare("SELECT paused, player_role FROM quiz_servers WHERE guild_id = ?").bind(g).first();
   if (sv && sv.paused) return "The pop quiz is turned off in this server.";
+  const roles = (i.member && i.member.roles) || [];
+  const allowed = canManage(i) || (sv && sv.player_role && (sv.player_role === g || roles.includes(sv.player_role)));
+  if (!allowed) return "The pop quiz here is only for people with the server's quiz player role. Ask the server's owner about it.";
   if (s.paused) return "⏸️ The Bongsley pop quiz is paused right now. Check back soon!";
   return null;
 }

@@ -12,6 +12,10 @@ export const DEFAULTS = { paused: false, every: 6, firstHour: 0, count: 6, mix: 
 export const DRAWS = [{ key: "d1500", amount: 1500, plays: 10, days: 7, label: "1,500 THC drawing (a 7-day streak and 10+ games)" },
   { key: "d1000", amount: 1000, plays: 7, days: 0, label: "1,000 THC drawing (7+ games)" }];
 export const THC = { contract: "token.faded", symbol: "THC" };
+// a game counts toward games played, days, streaks and the drawings only if at least 2/3 of its questions got an answer (4 of 6)
+export const counts = (answered, count) => answered * 3 >= count * 2;
+export const COUNTS_SQL = "(answered * 3 >= count * 2)";
+export const needed = count => Math.ceil(count * 2 / 3);
 export const STYLES = { normal: "Regular week", open: "📖 Open-book week: look things up if you like", lightning: "⚡ Lightning week: no time to look anything up" };
 const KEY = "quiz_settings2";
 

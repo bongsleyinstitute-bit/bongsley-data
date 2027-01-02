@@ -7,7 +7,7 @@ import { db } from "../../shared/schema.mjs";
 import { parseBank } from "../../shared/quizbank.mjs";
 import { handle } from "../src/commands.mjs";
 import { runQuiz } from "../src/quiz/engine.mjs";
-import { DEFAULTS, saveSettings, windowAt } from "../src/quiz/settings.mjs";
+import { DEFAULTS, saveSettings, windowAt, counts } from "../src/quiz/settings.mjs";
 import { split } from "../src/quiz/pick.mjs";
 import { scoreSolo, scoreLive } from "../src/quiz/score.mjs";
 import { runAwards, standings, pickDunce, pickWinner, DUNCE_NICK } from "../src/quiz/awards.mjs";
@@ -86,6 +86,7 @@ async function setup(e, { questions = BANK, servers = [["777", "quiz1", 1, 1], [
   for (const [g, c, nick, roles] of servers) await D.prepare("INSERT INTO quiz_servers (guild_id, channel_id, global, nick, roles, updated_at) VALUES (?, ?, 1, ?, ?, 0)").bind(g, c, nick, roles).run();
   for (const q of parseBank(questions).questions) await D.prepare("INSERT INTO quiz_questions (scope, kind, question, answers, source, seconds, created_at) VALUES ('bongsley', ?, ?, ?, ?, ?, 0)").bind(q.kind, q.question, JSON.stringify(q.answers), q.source, q.seconds).run();
   await saveSettings(D, { ...DEFAULTS, ...settings });
+  await D.prepare("UPDATE quiz_servers SET player_role = guild_id").run();      // everyone may play /popquiz in the test servers
   await D.prepare("INSERT INTO bot_state (k, v) VALUES ('admin_id', ?)").bind(ADMIN).run();
   return D;
 }
@@ -133,7 +134,7 @@ test("solo scoring: right 2, multiple choice 1, lists per item, price by closene
   assert.equal(scoreSolo("choice", { ok: ["Plans flats"], wrong: ["x"] }, "x").points, 0);
   assert.deepEqual(scoreSolo("list", { items: [["draw"], ["plant"], ["battle"]] }, "plant draw battle").points, 4);
   assert.equal(scoreSolo("list", { items: [["draw"], ["plant"], ["battle"]] }, "draw").points, 1);
-  assert.deepEqual([100, 109, 91, 124, 76, 150, 50, 151, 0].map(g => scoreSolo("price", { value: 100 }, String(g)).points), [3, 3, 3, 2, 2, 1, 1, 0, 0]);
+  assert.deepEqual([100, 105, 95, 115, 86, 125, 75, 126, 0].map(g => scoreSolo("price", { value: 100 }, String(g)).points), [3, 3, 3, 2, 2, 1, 1, 0, 0]);
   assert.equal(scoreSolo("price", { value: 100 }, "about 1.2k").points, 0);
   assert.equal(scoreSolo("price", { value: 100 }, "no idea").points, 0);
 });
@@ -146,15 +147,16 @@ test("event scoring: first right +2, others +1; multiple choice the same; price 
   const p = scoreLive("price", { value: 16 }, [ans("a", "15", 1), ans("b", "about 16.5 wax", 2), ans("c", "20", 3), ans("d", "16.5", 4), ans("e", "lots", 5)]);
   assert.deepEqual(Object.fromEntries(p.answers.map(x => [x.discord_id, x.points])), { a: 1, b: 3, c: 0, d: 2, e: 0 });
 });
-test("the winner (fastest time breaks a tie, then random) and the Dunce (lowest accuracy, 2+ games)", () => {
+test("the winner (fastest time breaks a tie, then random) and the Dunce (most wrong answers, never the winner)", () => {
   const rows = [{ id: "w", pts: 9, time: 100 }, { id: "x", pts: 9, time: 90 }];
   rows.sort((a, b) => b.pts - a.pts || a.time - b.time);
   assert.equal(pickWinner(rows).winner.id, "x"); assert.equal(pickWinner(rows).tied.length, 0);
   const tie = pickWinner([{ id: "a", pts: 5, time: 10 }, { id: "b", pts: 5, time: 10 }, { id: "c", pts: 1, time: 1 }]);
   assert.ok(["a", "b"].includes(tie.winner.id)); assert.equal(tie.tied.length, 2);
   assert.equal(pickWinner([{ id: "a", pts: 0, time: 1 }]).winner, null);
-  const d = [{ id: "w", rights: 2, asked: 30, wrongs: 28 }, { id: "x", rights: 6, asked: 12, wrongs: 6 }, { id: "y", rights: 1, asked: 6, wrongs: 5 }, { id: "z", rights: 10, asked: 40, wrongs: 30 }];
-  assert.equal(pickDunce(d, "w").id, "z", "the winner is never the Dunce; under 12 questions doesn't count");
+  const d = [{ id: "w", rights: 2, answered: 40, wrongs: 38 }, { id: "x", rights: 6, answered: 12, wrongs: 6 }, { id: "y", rights: 10, answered: 40, wrongs: 30 }, { id: "z", rights: 0, answered: 30, wrongs: 30 }];
+  assert.equal(pickDunce(d, "w").id, "z", "the winner is never the Dunce; a tie goes to the lower accuracy");
+  assert.ok(counts(4, 6) && !counts(3, 6) && counts(6, 9) && !counts(5, 9), "a game counts with answers to at least 2/3 of it");
 });
 
 /* ---------- a solo game ---------- */
@@ -261,6 +263,18 @@ test("practice games are admin-only and count nowhere; paused servers and the In
   assert.match((await slash(e, "popquiz", t0, YOU)).data.content, /paused/);
 });
 
+test("/popquiz is only for Manage Server and the server's quiz player role", async () => {
+  reset(); const e = env(), D = await setup(e);
+  const t0 = Date.UTC(2027, 0, 9, 15, 0);
+  await D.prepare("UPDATE quiz_servers SET player_role = 'r-play' WHERE guild_id = '777'").run();
+  assert.match((await slash(e, "popquiz", t0, YOU)).data.content, /only for people with the server's quiz player role/);
+  assert.match((await click(e, "qs:go", t0, YOU)).data.content, /only for people with the server's quiz player role/);
+  assert.equal((await slash(e, "popquiz", t0, YOU, [], "777", { roles: ["r-play"] })).data.components[0].components[0].custom_id, "qs:go");
+  assert.equal((await slash(e, "popquiz", t0, THEM, [], "777", { permissions: "32" })).data.components[0].components[0].custom_id, "qs:go", "Manage Server can always play");
+  await D.prepare("DELETE FROM quiz_servers WHERE guild_id = '888'").run();
+  assert.match((await slash(e, "popquiz", t0, YOU, [], "888")).data.content, /quiz player role/, "a server that isn't set up: Manage Server only");
+});
+
 test("/bongsley week makes a week lightning; /bongsley schedule changes the mix", async () => {
   reset(); const e = env(), D = await setup(e);
   const t0 = Date.UTC(2027, 0, 9, 15, 0);
@@ -298,12 +312,12 @@ test("week end: results, roles, the Dunce nickname, chosen prizes to first place
   assert.equal(results.length, 2, "announced in both servers");
   const d = results[0].embeds[0].description;
   assert.match(d, /🥇 Marklar: 40 points \(10 games\)/); assert.match(d, /Trivia Week Champ: Marklar/);
-  assert.match(d, /Bongsley Dunce Cap: Them\*\* \(17% right\)/);
+  assert.match(d, /Bongsley Dunce Cap: Youngster\*\* \(28 wrong answers\)/);
   assert.match(d, /Prizes: \*\*Gilded Bilbo, Neon Zong\*\* → Marklar/);
   assert.match(d, /1,500 THC drawing: \*\*Marklar\*\*/); assert.match(d, /1,000 THC drawing: \*\*(Youngster|Them)\*\*/);
-  assert.ok(roleAdds.some(r => r.g === "777" && r.u === ME && r.r === "r-champ")); assert.ok(roleAdds.some(r => r.g === "777" && r.u === THEM && r.r === "r-dunce"));
+  assert.ok(roleAdds.some(r => r.g === "777" && r.u === ME && r.r === "r-champ")); assert.ok(roleAdds.some(r => r.g === "777" && r.u === YOU && r.r === "r-dunce"));
   assert.ok(created.some(c => c.g === "888" && c.name === "Trivia Week Champ"), "missing roles are made in other servers");
-  assert.ok(nicks.some(n => n.u === THEM && n.nick === DUNCE_NICK));
+  assert.ok(nicks.some(n => n.u === YOU && n.nick === DUNCE_NICK));
   // prizes go through the checks, then to GitHub to send (all the NFTs together)
   for (let k = 0; k < 3; k++) await runAwards(e, { left: 44 }, thisWeek.start + (17 + k) * 60000);
   const wk = await D.prepare("SELECT * FROM quiz_awards WHERE award = ?").bind("week:" + last.key).first();
@@ -327,10 +341,10 @@ test("week end: results, roles, the Dunce nickname, chosen prizes to first place
   // running again does nothing twice
   const before = posts.filter(p => p.embeds).length; await runAwards(e, { left: 44 }, thisWeek.start + 40 * 60000); assert.equal(posts.filter(p => p.embeds).length, before);
   // a week later the nickname is put back
-  members["777"][THEM].nick = DUNCE_NICK; nicks = [];
+  members["777"][YOU].nick = DUNCE_NICK; nicks = [];
   await runAwards(e, { left: 44 }, thisWeek.end + 60000);
-  assert.ok(nicks.some(n => n.g === "777" && n.u === THEM && n.nick === "Them"));
-  members["777"][THEM].nick = "Them";
+  assert.ok(nicks.some(n => n.g === "777" && n.u === YOU && n.nick === "Youngster"));
+  members["777"][YOU].nick = "Youngster";
 });
 
 test("the checks hold a prize for review, and the admin can send it anyway or pass it on", async () => {
@@ -449,6 +463,9 @@ test("/wallet, /quiz setup, /quiz host and /quiz pause", async () => {
   const s = await q("setup", [{ name: "channel", value: "chan9" }, { name: "nickname", value: false }]);
   assert.match(s.data.content, /posted in <#chan9>/); assert.match(s.data.content, /nickname here: off/);
   assert.ok(posts.some(p => p.ch === "chan9" && /weekly results/.test(p.content)));
+  assert.match(s.data.content, /only people with Manage Server until you pick a role/);
+  assert.match((await q("players", [{ name: "role", value: "r-play" }])).data.content, /<@&r-play> \(and anyone with Manage Server\) can play/);
+  assert.match((await q("players", [{ name: "role", value: "888" }])).data.content, /Everyone here can play/);
   assert.match((await q("host", [{ name: "role", value: "r-host" }])).data.content, /<@&r-host> can now start/);
   const row = await D.prepare("SELECT * FROM quiz_servers WHERE guild_id = '888'").first();
   assert.equal(row.nick, 0); assert.equal(row.roles, 1); assert.equal(row.host_role, "r-host");

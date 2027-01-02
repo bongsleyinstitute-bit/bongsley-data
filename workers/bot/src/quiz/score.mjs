@@ -1,12 +1,12 @@
 /* Scoring quiz answers.
 
    Solo games (/popquiz): a right answer is 2 points (multiple choice 1, since it can be guessed); lists and Deans are 1 point
-   per item named, +1 for naming them all; a price guess within 10% of the fair price is 3 points, within 25% 2, within 50% 1.
+   per item named, +1 for naming them all; a price guess within 5% of the fair price is 3 points, within 15% 2, within 25% 1.
    Live events (/quizevent): the first right answer is 2 points, other right answers 1; the 3 closest price guesses get 3, 2, 1. */
 import { checkText, checkList, checkDate, parseNumber, checkNames, norm } from "./answers.mjs";
 
 export const SOLO_POINTS = { text: 2, number: 2, date: 2, choice: 1 };
-export const PRICE_TIERS = [[0.10, 3], [0.25, 2], [0.50, 1]];
+export const PRICE_TIERS = [[0.05, 3], [0.15, 2], [0.25, 1]];
 
 export const sameChoice = (a, b) => norm(a).trim() === norm(b).trim();
 export function maxPoints(kind, spec) {

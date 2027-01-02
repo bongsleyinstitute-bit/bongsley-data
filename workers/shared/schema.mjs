@@ -116,7 +116,8 @@ export const MIGRATIONS = [
   `ALTER TABLE wallets ADD COLUMN public INTEGER NOT NULL DEFAULT 1`,   // 1 = shown on the trading list (if the person is listed)
   `ALTER TABLE quiz_servers ADD COLUMN host_role TEXT NOT NULL DEFAULT ''`,   // a role allowed to start quiz events (besides Manage Server)
   `ALTER TABLE quiz_reports ADD COLUMN question TEXT NOT NULL DEFAULT ''`,
-  `ALTER TABLE quiz_awards ADD COLUMN flags TEXT NOT NULL DEFAULT ''`        // multi-account check results (for the admin's review)
+  `ALTER TABLE quiz_awards ADD COLUMN flags TEXT NOT NULL DEFAULT ''`,       // multi-account check results (for the admin's review)
+  `ALTER TABLE quiz_servers ADD COLUMN player_role TEXT NOT NULL DEFAULT ''`  // the role that may play /popquiz here (besides Manage Server)
 ];
 
 const ready = new WeakMap();

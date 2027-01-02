@@ -58,7 +58,7 @@ function help() {
     "• `/price` · a Faded Monsuta card's fair price, how sure that price is, and the cheapest listing right now",
     "• `/alerts` · your listing alerts. Set them up on the site: pick cards or collections and a price, and I'll message you when one is listed.",
     "• `/trader` · the wallets someone shares on the Trading List (only people who chose to be on it)",
-    "• `/popquiz` · 6 questions about Faded Monsuta, the Hemp Paper and The Bongsley Institute, once every 6 hours, just for you. Weekly leaderboard, prizes and THC drawings. `/leaderboard` shows the scores, `/wallet` sets where a prize goes. Server owners: `/quiz setup` for results posts and roles, `/quizevent` for a quiz everyone here plays at once.",
+    "• `/popquiz` · 6 questions about Faded Monsuta, the Hemp Paper and The Bongsley Institute, once every 6 hours, just for you (server owners choose who can play with `/quiz players`). Weekly leaderboard, prizes and THC drawings. `/leaderboard` shows the scores, `/wallet` sets where a prize goes. Server owners: `/quiz setup` for results posts and roles, `/quizevent` for a quiz everyone here plays at once.",
     "",
     `Tools: <${SITE}>  ·  Privacy: <${SITE}/privacy/>`,
     "The bot and the Institute's staff will never ask for your keys, passwords or seed phrase."
