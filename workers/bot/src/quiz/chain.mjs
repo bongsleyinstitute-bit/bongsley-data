@@ -69,6 +69,11 @@ export async function buildTransfer(env, info, { asset, assets, quantity, to, me
   return { packed: JSON.parse(JSON.stringify(A.PackedTransaction.fromSigned(signed))), id: String(tx.id), publicKey: String(key.toPublic()) };
 }
 
+/* The public key of a private key, and a public key in the PUB_K1_ format (for checking the prize key is the right one). */
+export async function keyInfo(privateKey, publicKeys) {
+  const A = await import("@wharfkit/antelope");
+  return { pub: String(A.PrivateKey.from(privateKey).toPublic()), keys: publicKeys.map(k => String(A.PublicKey.from(k))) };
+}
 /* THC has 4 decimals; read it from the chain to be sure. */
 export async function thcQuantity(b, amount, fetcher = fetch) {
   const j = await rpc(b, "/v1/chain/get_currency_stats", { code: THC_CONTRACT, symbol: "THC" }, fetcher);

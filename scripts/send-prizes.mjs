@@ -3,7 +3,7 @@
 // Needs repository secrets: PRIZE_KEY (the prize wallet's limited "prize" key), CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
 // It only sends what the bot recorded for each prize (NFTs: "id,id,..."; THC: "THC:1500"), from the prize wallet,
 // to the wallet the bot recorded for the winner.
-import { sendNft, prizeAccount, thcQuantity } from "../workers/bot/src/quiz/chain.mjs";
+import { sendNft, prizeAccount, thcQuantity, keyInfo } from "../workers/bot/src/quiz/chain.mjs";
 
 const DB_ID = "be922de8-5fd7-40fa-977b-8bc07cc59f81";     // the "bongsley" database (not a secret)
 const { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT, PRIZE_KEY } = process.env;
@@ -27,12 +27,10 @@ async function owner(asset) {
 // Check the prize key matches marklarprize's "prize" permission (only the public key is shown; the private key never is)
 if (PRIZE_KEY) {
   try {
-    const A = await import("@wharfkit/antelope");
-    const pub = String(A.PrivateKey.from(PRIZE_KEY).toPublic());
     const r = await fetch("https://wax.greymass.com/v1/chain/get_account", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ account_name: env.PRIZE_ACCOUNT }) });
     const acct = await r.json();
     const perm = (acct.permissions || []).find(x => x.perm_name === env.PRIZE_PERMISSION);
-    const keys = perm ? perm.required_auth.keys.map(k => String(A.PublicKey.from(k.key))) : [];
+    const { pub, keys } = await keyInfo(PRIZE_KEY, perm ? perm.required_auth.keys.map(k => k.key) : []);
     const links = perm && perm.linked_actions ? perm.linked_actions.map(l => l.account + "::" + (l.action || "*")).join(", ") : "(not shown by this server)";
     console.log(`Prize key: public key ${pub.slice(0, 10)}…${pub.slice(-6)}. ${env.PRIZE_ACCOUNT}@${env.PRIZE_PERMISSION}: ${perm ? (keys.includes(pub) ? "matches ✓" : "does NOT match ✗") : "permission not found ✗"}, parent ${perm ? perm.parent : "?"}, linked to: ${links}`);
   } catch (e) { console.log("Couldn't check the prize key:", e.message); }
